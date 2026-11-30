@@ -175,6 +175,10 @@ extension BluetoothCentral: CBCentralManagerDelegate {
     /// Logs each device once per scan, so the log shows what was nearby even
     /// when the ignition doesn't show up in the list. Unnamed devices without
     /// services (mostly Apple beacons) are only counted.
+    ///
+    /// Only the names of 123\TUNE+ candidates are logged. Other devices are
+    /// often named after their owner ("Anna's AirPods"), and people share
+    /// this log, so for those it only says whether there was a name.
     private func logAdvertisement(
         _ peripheral: CBPeripheral, _ advertisement: [String: Any], rssi: NSNumber,
         name: String?, services: [CBUUID], matches: Bool
@@ -186,8 +190,9 @@ extension BluetoothCentral: CBCentralManagerDelegate {
         guard interesting, logged == nil || (matches && logged == false) else { return }
         if matches { seenInScan[id] = true }
 
-        var parts = ["\"\(name ?? "no name")\"", matches ? id.uuidString : String(id.uuidString.prefix(8)), "RSSI \(rssi)"]
-        if let gapName = peripheral.name, gapName != name { parts.append("GAP name \"\(gapName)\"") }
+        let label = matches ? "\"\(name ?? "no name")\"" : (name == nil ? "no name" : "name hidden")
+        var parts = [label, matches ? id.uuidString : String(id.uuidString.prefix(8)), "RSSI \(rssi)"]
+        if matches, let gapName = peripheral.name, gapName != name { parts.append("GAP name \"\(gapName)\"") }
         if !services.isEmpty { parts.append("services \(services.map(\.uuidString).joined(separator: ","))") }
         if let overflow = advertisement[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID], !overflow.isEmpty {
             parts.append("overflow \(overflow.map(\.uuidString).joined(separator: ","))")

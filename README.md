@@ -45,9 +45,11 @@ The app keeps a debug log, including in TestFlight builds. To see or share it, o
 
 The log records:
 
-- **Bluetooth**: state and permission, every named device seen while scanning (name, RSSI, services, manufacturer data), connect attempts, the services and characteristics the unit offers, the data-mode write, the notification subscription, and every disconnect with its error code.
+- **Bluetooth**: state and permission, the devices seen while scanning (RSSI, services, manufacturer data, and the name only for devices that look like a 123\TUNE+), connect attempts, the services and characteristics the unit offers, the data-mode write, the notification subscription, and every disconnect with its error code.
 - **Data stream**: requests sent, the first 200 received packets of each connection in hex and ASCII, the first frame on each channel, the version report, and then a summary every 10 seconds. Turn on **Log every packet** to log the whole stream.
 - **App**: launch, foreground and background changes, retries.
+
+Each session and the exported file start with the app version, the iOS version, the iPhone model and the UTC offset. Other people's device names stay out of the log, since they often contain the owner's name. Still, read the log before you attach it to a public issue.
 
 Lines also go to the unified log (subsystem = bundle ID), so Console.app shows them live while the iPhone is plugged into a Mac. The file is in `Library/Application Support/Logs`. It rotates at 4 MB and keeps one older file.
 

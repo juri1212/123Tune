@@ -74,7 +74,7 @@ final class DebugLog {
     func exportFile() async throws -> URL {
         let header = """
         TuneDash debug log
-        Exported \(timestamp.string(from: .now)) (\(TimeZone.current.identifier))
+        Exported \(timestamp.string(from: .now)) (\(Self.utcOffset))
         \(Self.environment)
         """
         return try await file.export(header: header)
@@ -92,7 +92,15 @@ final class DebugLog {
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
         let build = info["CFBundleVersion"] as? String ?? "?"
         let os = ProcessInfo.processInfo.operatingSystemVersionString
-        return "TuneDash \(version) (\(build)) · iOS \(os) · \(deviceModel) · \(TimeZone.current.identifier)"
+        return "TuneDash \(version) (\(build)) · iOS \(os) · \(deviceModel) · \(utcOffset)"
+    }
+
+    /// `UTC+01:00`: enough to read the local timestamps. The time zone's name
+    /// (`Europe/Berlin`) would also say roughly where the phone is.
+    private static var utcOffset: String {
+        let seconds = TimeZone.current.secondsFromGMT()
+        let minutes = abs(seconds) / 60
+        return String(format: "UTC%@%02d:%02d", seconds < 0 ? "-" : "+", minutes / 60, minutes % 60)
     }
 
     private static var deviceModel: String {
