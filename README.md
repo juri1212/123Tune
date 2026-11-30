@@ -49,7 +49,7 @@ The TCP link to `tune-sim` is for development only. It's compiled only when the 
 
 ## TestFlight
 
-`.github/workflows/testflight.yml` runs the TuneKit tests, archives the Release configuration, runs the TCP check, then signs the build and uploads it to TestFlight. Start it from *Actions → TestFlight → Run workflow*, or push a tag such as `v0.1`. The build number is the workflow's run number. The version is `MARKETING_VERSION` in the project.
+`.github/workflows/testflight.yml` runs the TuneKit tests, archives the Release configuration, runs the TCP check, then signs the build and uploads it to TestFlight. Start it from *Actions → TestFlight → Run workflow*, or push a tag such as `v0.1`. A pushed tag also gets a GitHub release, once the upload succeeds, with the commits since the previous tag as its notes. The build number is the workflow's run number. The version is `MARKETING_VERSION` in the project.
 
 One-time setup:
 

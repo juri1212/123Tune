@@ -1,5 +1,6 @@
 # Builds TuneDash in the Release configuration, checks that the development-only
-# TCP link is compiled out, and uploads the build to TestFlight.
+# TCP link is compiled out, and uploads the build to TestFlight. A pushed v* tag
+# also gets a GitHub release listing the commits since the previous tag.
 # One-time setup (bundle ID, App Store Connect app and API key, secrets): README.md, "TestFlight".
 name: TestFlight
 
@@ -210,3 +211,26 @@ jobs:
           if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then
             security delete-keychain "$SIGNING_KEYCHAIN" || true
           fi
+
+  # Only after a successful upload, so every release matches a TestFlight build.
+  release:
+    name: GitHub release
+    needs: testflight
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          # --generate-notes lists the commits and PRs since the previous tag.
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --notes "TestFlight build $BUILD_NUMBER." \
+            --generate-notes \
+            --verify-tag
