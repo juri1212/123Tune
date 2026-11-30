@@ -39,6 +39,18 @@ The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth
 
 To run on a device, set your team under *Signing & Capabilities* and change the bundle ID (`com.example.TuneDash`).
 
+## Debug log
+
+The app keeps a debug log, including in TestFlight builds. To see or share it, open the antenna button and tap **Debug log**. **Share log** sends one text file, for example by AirDrop, Mail or Messages. **Add marker** writes a numbered line, so you can find a moment later, such as starting the engine.
+
+The log records:
+
+- **Bluetooth**: state and permission, every named device seen while scanning (name, RSSI, services, manufacturer data), connect attempts, the services and characteristics the unit offers, the data-mode write, the notification subscription, and every disconnect with its error code.
+- **Data stream**: requests sent, the first 200 received packets of each connection in hex and ASCII, the first frame on each channel, the version report, and then a summary every 10 seconds. Turn on **Log every packet** to log the whole stream.
+- **App**: launch, foreground and background changes, retries.
+
+Lines also go to the unified log (subsystem = bundle ID), so Console.app shows them live while the iPhone is plugged into a Mac. The file is in `Library/Application Support/Logs`. It rotates at 4 MB and keeps one older file.
+
 ## Why not run the upstream simulator directly?
 
 `123Tune-plus-Simulator` needs Linux with bluez 5.50, or an ESP32 board on the 2019 Arduino core. Neither runs on a Mac, and the iOS Simulator can't reach Bluetooth anyway. `tune-sim` is a Swift port of its protocol and device behavior:

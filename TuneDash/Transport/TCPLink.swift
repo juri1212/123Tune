@@ -20,6 +20,7 @@ final class TCPLink: TuneLink {
             onEvent?(.closed("Invalid host or port"))
             return
         }
+        DebugLog.log(.tcp, "Connecting to \(host):\(port)")
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
         connection.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated { self?.handle(state) }
@@ -40,6 +41,7 @@ final class TCPLink: TuneLink {
     }
 
     private func handle(_ state: NWConnection.State) {
+        DebugLog.log(.tcp, "\(host):\(port) \(state)")
         switch state {
         case .ready:
             onEvent?(.connected("\(host):\(port)"))
@@ -72,6 +74,7 @@ final class TCPLink: TuneLink {
 
     private func finish(_ reason: String) {
         guard connection != nil else { return }
+        DebugLog.log(.tcp, "Closed: \(reason)")
         close()
         onEvent?(.closed(reason))
     }

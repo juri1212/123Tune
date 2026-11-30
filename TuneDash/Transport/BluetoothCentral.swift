@@ -24,6 +24,7 @@ final class BluetoothCentral: NSObject {
     }
 
     static let serviceUUID = CBUUID(string: TuneBLE.serviceUUID)
+    static let infoUUID = CBUUID(string: TuneBLE.infoCharacteristicUUID)
     static let modeUUID = CBUUID(string: TuneBLE.modeCharacteristicUUID)
     static let rxUUID = CBUUID(string: TuneBLE.rxCharacteristicUUID)
     static let txUUID = CBUUID(string: TuneBLE.txCharacteristicUUID)
@@ -36,14 +37,21 @@ final class BluetoothCentral: NSObject {
     @ObservationIgnored private var peripherals: [UUID: CBPeripheral] = [:]
     @ObservationIgnored private var links: [UUID: BLELink] = [:]
     @ObservationIgnored private var wantsScan = false
+    /// Devices seen in the current scan. True once logged as a 123\TUNE+.
+    @ObservationIgnored private var seenInScan: [UUID: Bool] = [:]
 
     func startScan() {
         wantsScan = true
+        seenInScan.removeAll()
         if ensureManager().state == .poweredOn { beginScan() }
     }
 
     func stopScan() {
         wantsScan = false
+        if isScanning {
+            let matches = seenInScan.values.filter { $0 }.count
+            log("Scan stopped. Saw \(seenInScan.count) devices, \(matches) look like a 123\\TUNE+")
+        }
         manager?.stopScan()
         isScanning = false
     }
@@ -55,7 +63,11 @@ final class BluetoothCentral: NSObject {
     fileprivate func connect(_ link: BLELink) {
         links[link.id] = link
         // If Bluetooth isn't on yet, didUpdateState picks the link up.
-        if ensureManager().state == .poweredOn { startConnection(link) }
+        if ensureManager().state == .poweredOn {
+            startConnection(link)
+        } else {
+            log("Waiting for Bluetooth to turn on before connecting to \(link.name)")
+        }
     }
 
     fileprivate func cancel(_ link: BLELink) {
@@ -68,6 +80,7 @@ final class BluetoothCentral: NSObject {
 
     private func ensureManager() -> CBCentralManager {
         if let manager { return manager }
+        log("Creating CBCentralManager (authorization: \(CBManager.authorization.logName))")
         let manager = CBCentralManager(delegate: self, queue: .main)
         self.manager = manager
         return manager
@@ -77,24 +90,41 @@ final class BluetoothCentral: NSObject {
         // No service filter: some units only put the service UUID in the scan response.
         manager?.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         isScanning = true
+        log("Scanning")
     }
 
     private func startConnection(_ link: BLELink) {
         guard let manager else { return }
-        guard let peripheral = peripherals[link.id] ?? manager.retrievePeripherals(withIdentifiers: [link.id]).first else {
+        let source: String
+        let peripheral: CBPeripheral
+        if let known = peripherals[link.id] {
+            source = "seen in scan"
+            peripheral = known
+        } else if let retrieved = manager.retrievePeripherals(withIdentifiers: [link.id]).first {
+            source = "known to iOS"
+            peripheral = retrieved
+        } else {
+            log("Can't connect to \(link.name) \(link.id): iOS doesn't know this device. Scan for it again.")
             links[link.id] = nil
             link.fail("Device not found. Is the ignition switched on and nearby?")
             return
         }
         peripherals[link.id] = peripheral
         link.attach(peripheral)
+        // iOS keeps trying until the device shows up, so this can wait for a long time.
+        log("Connecting to \(link.name) \(link.id) (\(source), state \(peripheral.state.logName))")
         manager.connect(peripheral)
+    }
+
+    fileprivate func log(_ message: String) {
+        DebugLog.log(.bluetooth, message)
     }
 }
 
 extension BluetoothCentral: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         state = central.state
+        log("Bluetooth is \(central.state.logName), authorization \(CBManager.authorization.logName)")
         guard central.state == .poweredOn else {
             isScanning = false
             return
@@ -109,6 +139,7 @@ extension BluetoothCentral: CBCentralManagerDelegate {
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
         let looksLikeTune = services.contains(Self.serviceUUID) || (name?.uppercased().contains("TUNE") ?? false)
+        logAdvertisement(peripheral, advertisementData, rssi: rssi, name: name, services: services, matches: looksLikeTune)
         guard looksLikeTune else { return }
 
         peripherals[peripheral.identifier] = peripheral
@@ -124,15 +155,53 @@ extension BluetoothCentral: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        log("Connected to \(peripheral.name ?? "?") \(peripheral.identifier)")
         links[peripheral.identifier]?.didConnect()
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        log("Connection to \(peripheral.identifier) failed: \(error.map(DebugLog.describe) ?? "no error given")")
         links.removeValue(forKey: peripheral.identifier)?.fail(error?.localizedDescription ?? "Couldn't connect")
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        links.removeValue(forKey: peripheral.identifier)?.fail(error?.localizedDescription ?? "Disconnected")
+        let link = links.removeValue(forKey: peripheral.identifier)
+        let uptime = link?.uptime.map { String(format: " after %.1f s", $0) } ?? ""
+        let reason = error.map(DebugLog.describe) ?? (link == nil ? "closed by the app" : "no error given")
+        log("Disconnected from \(peripheral.identifier)\(uptime): \(reason)")
+        link?.fail(error?.localizedDescription ?? "Disconnected")
+    }
+
+    /// Logs each device once per scan, so the log shows what was nearby even
+    /// when the ignition doesn't show up in the list. Unnamed devices without
+    /// services (mostly Apple beacons) are only counted.
+    private func logAdvertisement(
+        _ peripheral: CBPeripheral, _ advertisement: [String: Any], rssi: NSNumber,
+        name: String?, services: [CBUUID], matches: Bool
+    ) {
+        let id = peripheral.identifier
+        let logged = seenInScan[id]
+        if logged == nil { seenInScan[id] = false }
+        let interesting = matches || name != nil || !services.isEmpty
+        guard interesting, logged == nil || (matches && logged == false) else { return }
+        if matches { seenInScan[id] = true }
+
+        var parts = ["\"\(name ?? "no name")\"", matches ? id.uuidString : String(id.uuidString.prefix(8)), "RSSI \(rssi)"]
+        if let gapName = peripheral.name, gapName != name { parts.append("GAP name \"\(gapName)\"") }
+        if !services.isEmpty { parts.append("services \(services.map(\.uuidString).joined(separator: ","))") }
+        if let overflow = advertisement[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID], !overflow.isEmpty {
+            parts.append("overflow \(overflow.map(\.uuidString).joined(separator: ","))")
+        }
+        if let data = advertisement[CBAdvertisementDataManufacturerDataKey] as? Data {
+            parts.append("manufacturer \(DebugLog.hex(data))")
+        }
+        if let connectable = advertisement[CBAdvertisementDataIsConnectable] as? NSNumber {
+            parts.append(connectable.boolValue ? "connectable" : "not connectable")
+        }
+        if let power = advertisement[CBAdvertisementDataTxPowerLevelKey] as? NSNumber {
+            parts.append("TX power \(power) dBm")
+        }
+        log("\(matches ? "Found 123\\TUNE+ candidate" : "Ignoring") \(parts.joined(separator: ", "))")
     }
 }
 
@@ -147,6 +216,12 @@ final class BLELink: NSObject, TuneLink {
     private unowned let central: BluetoothCentral
     private var rx: CBCharacteristic?
     private var finished = false
+    private var connectedAt: Date?
+
+    /// Seconds since the BLE connection came up.
+    var uptime: TimeInterval? {
+        connectedAt.map { Date.now.timeIntervalSince($0) }
+    }
 
     fileprivate init(central: BluetoothCentral, id: UUID, name: String) {
         self.central = central
@@ -159,12 +234,16 @@ final class BLELink: NSObject, TuneLink {
     }
 
     func send(_ bytes: [UInt8]) {
-        guard let peripheral, let rx else { return }
+        guard let peripheral, let rx else {
+            central.log("Can't send \(bytes.count) bytes: rx characteristic not ready")
+            return
+        }
         let type: CBCharacteristicWriteType = rx.properties.contains(.write) ? .withResponse : .withoutResponse
         peripheral.writeValue(Data(bytes), for: rx, type: type)
     }
 
     func close() {
+        if !finished { central.log("Closing the link to \(name)") }
         finished = true
         onEvent = nil
         central.cancel(self)
@@ -176,7 +255,9 @@ final class BLELink: NSObject, TuneLink {
     }
 
     fileprivate func didConnect() {
-        peripheral?.discoverServices([BluetoothCentral.serviceUUID])
+        connectedAt = .now
+        // Discover every service, not just BRSP, so the log shows the real layout.
+        peripheral?.discoverServices(nil)
     }
 
     fileprivate func fail(_ reason: String) {
@@ -185,45 +266,152 @@ final class BLELink: NSObject, TuneLink {
         central.cancel(self)
         onEvent?(.closed(reason))
     }
+
+    private func fail(_ reason: String, logging detail: String) {
+        central.log(detail)
+        fail(reason)
+    }
 }
 
 extension BLELink: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard let service = peripheral.services?.first(where: { $0.uuid == BluetoothCentral.serviceUUID }) else {
-            fail(error?.localizedDescription ?? "This device doesn't offer the 123\\TUNE+ service")
+        if let error { central.log("Service discovery error: \(DebugLog.describe(error))") }
+        let services = peripheral.services ?? []
+        central.log("Services: \(services.map(\.uuid.uuidString).joined(separator: ", "))")
+        guard let service = services.first(where: { $0.uuid == BluetoothCentral.serviceUUID }) else {
+            fail(
+                error?.localizedDescription ?? "This device doesn't offer the 123\\TUNE+ service",
+                logging: "The BRSP service \(TuneBLE.serviceUUID) is missing"
+            )
             return
         }
-        peripheral.discoverCharacteristics(
-            [BluetoothCentral.modeUUID, BluetoothCentral.rxUUID, BluetoothCentral.txUUID],
-            for: service
-        )
+        peripheral.discoverCharacteristics(nil, for: service)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if let error { central.log("Characteristic discovery error: \(DebugLog.describe(error))") }
         let characteristics = service.characteristics ?? []
+        for characteristic in characteristics {
+            central.log("Characteristic \(characteristic.uuid.uuidString) \(Self.role(of: characteristic)) [\(characteristic.properties.logNames)]")
+        }
+        let maxWrite = peripheral.maximumWriteValueLength(for: .withoutResponse)
+        central.log("Max write without response: \(maxWrite) bytes")
+
         rx = characteristics.first { $0.uuid == BluetoothCentral.rxUUID }
+        if rx == nil { central.log("rx characteristic missing: the app can't send requests") }
         guard let tx = characteristics.first(where: { $0.uuid == BluetoothCentral.txUUID }) else {
-            fail(error?.localizedDescription ?? "Data characteristic not found")
+            fail(error?.localizedDescription ?? "Data characteristic not found", logging: "tx characteristic missing")
             return
+        }
+        if let info = characteristics.first(where: { $0.uuid == BluetoothCentral.infoUUID }), info.properties.contains(.read) {
+            peripheral.readValue(for: info)
         }
         // Put BRSP into data mode, then listen for the stream.
         if let mode = characteristics.first(where: { $0.uuid == BluetoothCentral.modeUUID }) {
+            central.log("Writing data mode 0x01 to the mode characteristic")
             peripheral.writeValue(Data([TuneBLE.dataMode]), for: mode, type: .withResponse)
+        } else {
+            central.log("Mode characteristic missing, not switching to data mode")
         }
+        central.log("Subscribing to tx notifications")
         peripheral.setNotifyValue(true, for: tx)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        let role = Self.role(of: characteristic)
+        if let error {
+            central.log("Write to \(role) failed: \(DebugLog.describe(error))")
+        } else {
+            central.log("Write to \(role) acknowledged")
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard characteristic.uuid == BluetoothCentral.txUUID else { return }
         if let error {
-            fail(error.localizedDescription)
+            fail(error.localizedDescription, logging: "Subscribing to tx failed: \(DebugLog.describe(error))")
         } else if characteristic.isNotifying {
+            central.log("tx notifications on")
             onEvent?(.connected(peripheral.name ?? name))
+        } else {
+            central.log("tx notifications off")
         }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard characteristic.uuid == BluetoothCentral.txUUID, let value = characteristic.value else { return }
-        onEvent?(.bytes([UInt8](value)))
+        let isTx = characteristic.uuid == BluetoothCentral.txUUID
+        if let error {
+            central.log("Value update error on \(Self.role(of: characteristic)): \(DebugLog.describe(error))")
+            return
+        }
+        guard let value = characteristic.value else { return }
+        if isTx {
+            // DashboardModel logs the stream itself.
+            onEvent?(.bytes([UInt8](value)))
+        } else {
+            central.log("Read \(Self.role(of: characteristic)): \(DebugLog.hex(value))")
+        }
+    }
+
+    private static func role(of characteristic: CBCharacteristic) -> String {
+        switch characteristic.uuid {
+        case BluetoothCentral.infoUUID: "info"
+        case BluetoothCentral.modeUUID: "mode"
+        case BluetoothCentral.rxUUID: "rx"
+        case BluetoothCentral.txUUID: "tx"
+        default: characteristic.uuid.uuidString
+        }
+    }
+}
+
+// MARK: - Log names
+
+extension CBManagerState {
+    var logName: String {
+        switch self {
+        case .unknown: "unknown"
+        case .resetting: "resetting"
+        case .unsupported: "unsupported"
+        case .unauthorized: "unauthorized"
+        case .poweredOff: "off"
+        case .poweredOn: "on"
+        @unknown default: "state \(rawValue)"
+        }
+    }
+}
+
+extension CBManagerAuthorization {
+    var logName: String {
+        switch self {
+        case .notDetermined: "not asked yet"
+        case .restricted: "restricted"
+        case .denied: "denied"
+        case .allowedAlways: "allowed"
+        @unknown default: "authorization \(rawValue)"
+        }
+    }
+}
+
+extension CBPeripheralState {
+    var logName: String {
+        switch self {
+        case .disconnected: "disconnected"
+        case .connecting: "connecting"
+        case .connected: "connected"
+        case .disconnecting: "disconnecting"
+        @unknown default: "state \(rawValue)"
+        }
+    }
+}
+
+extension CBCharacteristicProperties {
+    var logNames: String {
+        let names: [(CBCharacteristicProperties, String)] = [
+            (.broadcast, "broadcast"), (.read, "read"), (.writeWithoutResponse, "writeWithoutResponse"),
+            (.write, "write"), (.notify, "notify"), (.indicate, "indicate"),
+            (.authenticatedSignedWrites, "signedWrite"), (.extendedProperties, "extended"),
+            (.notifyEncryptionRequired, "notifyEncrypted"), (.indicateEncryptionRequired, "indicateEncrypted"),
+        ]
+        return names.filter { contains($0.0) }.map(\.1).joined(separator: " ")
     }
 }
