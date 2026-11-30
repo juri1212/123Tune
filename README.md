@@ -51,3 +51,19 @@ To run on a device, set your team under *Signing & Capabilities* and change the 
 ## Safety
 
 The dashboard is read-only. It sends only `\r` and the `v@` version request, never tuning or curve commands. The upstream author also reports an authentication weakness in the 123\TUNE+ itself (see its README).
+
+To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## Credits
+
+The 123\TUNE+ Bluetooth protocol was reverse engineered by iafilius in [123Tune-plus-Simulator](https://github.com/iafilius/123Tune-plus-Simulator). `TuneProtocol` and `tune-sim` follow the protocol and device behavior documented there, including its default advance curves. The upstream repository isn't part of this one. To keep it next to the project for reference, clone it into `123Tune-plus-Simulator/`, which git ignores.
+
+## Disclaimer
+
+TuneDash is an independent project. It isn't affiliated with, endorsed by or supported by 123ignition. 123\TUNE+ is their product name, used here only to say which device the app works with.
+
+The software comes without any warranty. Use it at your own risk.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

@@ -11,3 +11,12 @@ xcuserdata/
 
 # Upstream reference repo (its own git checkout)
 123Tune-plus-Simulator/
+
+# Build output
+build/
+
+# Signing material: keep it out of the repository
+*.p8
+*.p12
+*.cer
+*.mobileprovision
