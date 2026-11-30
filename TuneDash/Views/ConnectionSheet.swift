@@ -50,6 +50,14 @@ struct ConnectionSheet: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        DebugLogView()
+                    } label: {
+                        Label("Debug log", systemImage: "doc.text.magnifyingglass")
+                    }
+                }
+
                 if model.target != nil {
                     Section {
                         Button("Disconnect", role: .destructive) {

@@ -21,6 +21,13 @@ enum ConnectionTarget: Codable, Equatable {
         case .bluetooth: "Bluetooth"
         }
     }
+
+    var logDescription: String {
+        switch self {
+        case .simulator(let host, let port): "tune-sim at \(host):\(port)"
+        case .bluetooth(let id, let name): "\(name) over Bluetooth (\(id))"
+        }
+    }
 }
 
 enum LinkStatus: Equatable {
@@ -55,6 +62,8 @@ final class DashboardModel {
     @ObservationIgnored private var framesThisSecond = 0
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var attempt = 0
+    @ObservationIgnored private var traffic = TrafficLog()
 
     private static let savedTargetKey = "connection.target"
 
@@ -68,7 +77,9 @@ final class DashboardModel {
                 self?.tick()
             }
         }
-        if let saved = Self.savedTarget {
+        let saved = Self.savedTarget
+        DebugLog.log(.link, "Starting. Saved device: \(saved?.logDescription ?? "none")")
+        if let saved {
             connect(to: saved)
         } else if !BluetoothCentral.isSupported {
             connect(to: .defaultSimulator)
@@ -76,6 +87,8 @@ final class DashboardModel {
     }
 
     func connect(to target: ConnectionTarget) {
+        DebugLog.log(.link, "Connect to \(target.logDescription)")
+        attempt = 0
         closeLink()
         self.target = target
         Self.savedTarget = target
@@ -85,6 +98,7 @@ final class DashboardModel {
     }
 
     func disconnect() {
+        DebugLog.log(.link, "Disconnect tapped")
         closeLink()
         target = nil
         Self.savedTarget = nil
@@ -105,6 +119,9 @@ final class DashboardModel {
         link.onEvent = { [weak self] event in self?.handle(event) }
         self.link = link
         decoder.reset()
+        traffic = TrafficLog()
+        attempt += 1
+        DebugLog.log(.link, "Opening link, attempt \(attempt)")
         // While retrying, keep the last error on screen rather than flicker to "connecting".
         if case .retrying = status {} else { status = .connecting }
         link.open()
@@ -120,15 +137,22 @@ final class DashboardModel {
 
     private func handle(_ event: LinkEvent) {
         switch event {
-        case .connected:
+        case .connected(let peer):
+            DebugLog.log(.link, "Link up (\(peer)) on attempt \(attempt). Sending wake and version request")
+            attempt = 0
             status = .connected
-            link?.send(TuneCommand.wake)
-            link?.send(TuneCommand.versionRequest)
+            send(TuneCommand.wake)
+            send(TuneCommand.versionRequest)
         case .bytes(let bytes):
-            for message in decoder.feed(bytes) {
+            let skippedBefore = decoder.skippedBytes
+            let messages = decoder.feed(bytes)
+            traffic.received(bytes, messages: messages.count, skipped: decoder.skippedBytes - skippedBefore)
+            for message in messages {
                 apply(message)
             }
         case .closed(let reason):
+            traffic.flush()
+            DebugLog.log(.link, "Link closed: \(reason ?? "no reason"). Retrying in 2 s")
             link = nil
             isStale = true
             status = .retrying(reason ?? "Connection lost")
@@ -136,16 +160,27 @@ final class DashboardModel {
         }
     }
 
+    private func send(_ bytes: [UInt8]) {
+        DebugLog.log(.data, "TX \(DebugLog.dump(bytes))")
+        link?.send(bytes)
+    }
+
     private func apply(_ message: TuneMessage) {
         switch message {
         case .live(let frame):
             live.apply(frame)
+            traffic.decoded(frame, live: live)
             guard frame.channel == .rpm, let rpm = live.rpm else { return }
             lastFrameAt = .now
             framesThisSecond += 1
-            if isStale { isStale = false }
+            if isStale {
+                isStale = false
+                DebugLog.log(.data, "RPM data arriving")
+            }
             if rpm > peakRPM { peakRPM = rpm }
         case .version(let report):
+            let readings = String(format: "%.1f V, %.0f °C, %.0f kPa", report.voltage, report.temperature, report.manifoldPressure)
+            DebugLog.log(.data, "Version report: firmware \"\(report.firmware)\", \(readings)")
             firmware = report.firmware
         }
     }
@@ -163,7 +198,11 @@ final class DashboardModel {
         updateRate = framesThisSecond
         framesThisSecond = 0
         let stale = lastFrameAt.map { Date.now.timeIntervalSince($0) > 2 } ?? true
-        if stale != isStale { isStale = stale }
+        if stale != isStale {
+            isStale = stale
+            if stale, status == .connected { DebugLog.log(.data, "No RPM frame for 2 s") }
+        }
+        if status == .connected { traffic.tick(live: live) }
     }
 
     private func clearReadings() {
@@ -181,6 +220,96 @@ final class DashboardModel {
         }
         set {
             UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: savedTargetKey)
+        }
+    }
+}
+
+/// Writes the received stream to the debug log: every packet for the first
+/// `packetLimit` packets of a link (or always, if the user turned that on),
+/// then a summary every `summaryInterval` seconds.
+private struct TrafficLog {
+    static let packetLimit = 200
+    static let summaryInterval = 10
+
+    private var packets = 0
+    private var bytes = 0
+    private var skipped = 0
+    private var frames: [LiveChannel: Int] = [:]
+    private var seconds = 0
+    private var totalPackets = 0
+    private var seenChannels: Set<LiveChannel> = []
+
+    mutating func received(_ chunk: [UInt8], messages: Int, skipped newlySkipped: Int) {
+        packets += 1
+        totalPackets += 1
+        bytes += chunk.count
+        skipped += newlySkipped
+        if totalPackets <= Self.packetLimit || DebugLog.logsEveryPacket {
+            let note = newlySkipped > 0 ? ", \(newlySkipped) B not understood" : ""
+            DebugLog.log(.data, "RX \(DebugLog.dump(chunk)) → \(messages) msg\(note)")
+            if totalPackets == Self.packetLimit, !DebugLog.logsEveryPacket {
+                DebugLog.log(.data, "Logged \(Self.packetLimit) packets; from now on a summary every \(Self.summaryInterval) s")
+            }
+        }
+    }
+
+    mutating func decoded(_ frame: LiveFrame, live: LiveData) {
+        frames[frame.channel, default: 0] += 1
+        if seenChannels.insert(frame.channel).inserted {
+            let id = String(decoding: [frame.channel.rawValue], as: UTF8.self)
+            let raw = DebugLog.hex([frame.value])
+            DebugLog.log(.data, "First \(frame.channel) frame (channel '\(id)'): raw 0x\(raw) → \(Self.reading(frame.channel, in: live, raw: frame.value))")
+        }
+    }
+
+    mutating func tick(live: LiveData) {
+        seconds += 1
+        guard seconds >= Self.summaryInterval else { return }
+        flush(live: live)
+    }
+
+    /// Logs what arrived since the last summary and starts a new one.
+    mutating func flush(live: LiveData? = nil) {
+        defer {
+            packets = 0
+            bytes = 0
+            skipped = 0
+            frames = [:]
+            seconds = 0
+        }
+        guard seconds > 0 || packets > 0 else { return }
+        guard packets > 0 else {
+            DebugLog.log(.data, "Last \(seconds) s: nothing received")
+            return
+        }
+        let counts = LiveChannel.allCases
+            .compactMap { channel in frames[channel].map { "\(channel) \($0)" } }
+            .joined(separator: ", ")
+        var line = "Last \(seconds) s: \(packets) packets, \(bytes) B, frames: \(counts.isEmpty ? "none" : counts)"
+        if skipped > 0 { line += ", \(skipped) B not understood" }
+        if let live {
+            let values = LiveChannel.allCases
+                .filter { $0 != .status && frames[$0] != nil }
+                .map { Self.reading($0, in: live, raw: nil) }
+            if !values.isEmpty { line += ". Now: " + values.joined(separator: ", ") }
+        }
+        DebugLog.log(.data, line)
+    }
+
+    /// The channel's current value with a short label, such as `advance 12.4°`.
+    private static func reading(_ channel: LiveChannel, in live: LiveData, raw: UInt8?) -> String {
+        func format(_ value: Double?, _ pattern: String) -> String {
+            value.map { String(format: pattern, $0) } ?? "?"
+        }
+        return switch channel {
+        case .rpm: format(live.rpm, "%.0f rpm")
+        case .advance: "advance " + format(live.advance, "%.1f°")
+        case .manifoldPressure: "MAP " + format(live.manifoldPressure, "%.0f kPa")
+        case .temperature: "temp " + format(live.temperature, "%.0f °C")
+        case .tuningMode: "tuning " + (live.tuningMode.map { $0 ? "on" : "off" } ?? "?")
+        case .coilCurrent: "coil " + format(live.coilCurrent, "%.1f A")
+        case .voltage: "battery " + format(live.voltage, "%.1f V")
+        case .status: "status " + (raw.map { "0x" + DebugLog.hex([$0]) } ?? "?")
         }
     }
 }
