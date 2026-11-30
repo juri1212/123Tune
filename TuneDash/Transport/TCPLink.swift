@@ -1,3 +1,6 @@
+// Development only. `TCP_LINK` is set in the Debug configuration, so Release
+// builds (archives, TestFlight, App Store) contain no TCP code at all.
+#if TCP_LINK
 import Foundation
 import Network
 
@@ -86,3 +89,4 @@ final class TCPLink: TuneLink {
         return error.localizedDescription
     }
 }
+#endif

@@ -8,8 +8,8 @@ enum LinkEvent {
     case closed(String?)
 }
 
-/// A byte pipe to a 123\TUNE+: Bluetooth (BRSP) or TCP to the Mac simulator.
-/// Both carry the same bytes, so one decoder handles both.
+/// A byte pipe to a 123\TUNE+: Bluetooth (BRSP), or in Debug builds TCP to the
+/// Mac simulator. Both carry the same bytes, so one decoder handles both.
 protocol TuneLink: AnyObject {
     var onEvent: ((LinkEvent) -> Void)? { get set }
     func open()

@@ -3,28 +3,39 @@ import Observation
 import TuneProtocol
 
 enum ConnectionTarget: Codable, Equatable {
+    #if TCP_LINK
+    /// `tune-sim` on a Mac, over TCP. Debug builds only.
     case simulator(host: String, port: UInt16)
+    #endif
     case bluetooth(id: UUID, name: String)
 
+    #if TCP_LINK
     static let defaultSimulator = ConnectionTarget.simulator(host: "localhost", port: 12300)
+    #endif
 
     var title: String {
         switch self {
+        #if TCP_LINK
         case .simulator: "Simulator"
+        #endif
         case .bluetooth(_, let name): name
         }
     }
 
     var detail: String {
         switch self {
+        #if TCP_LINK
         case .simulator(let host, let port): "\(host):\(port)"
+        #endif
         case .bluetooth: "Bluetooth"
         }
     }
 
     var logDescription: String {
         switch self {
+        #if TCP_LINK
         case .simulator(let host, let port): "tune-sim at \(host):\(port)"
+        #endif
         case .bluetooth(let id, let name): "\(name) over Bluetooth (\(id))"
         }
     }
@@ -67,8 +78,8 @@ final class DashboardModel {
 
     private static let savedTargetKey = "connection.target"
 
-    /// Starts the heartbeat and reconnects to the last device. In the iOS
-    /// Simulator it goes straight to tune-sim on localhost.
+    /// Starts the heartbeat and reconnects to the last device. Debug builds in
+    /// the iOS Simulator go straight to tune-sim on localhost.
     func start() {
         guard heartbeat == nil else { return }
         heartbeat = Task { [weak self] in
@@ -77,13 +88,18 @@ final class DashboardModel {
                 self?.tick()
             }
         }
+        // A simulator target saved by a Debug build doesn't decode in Release, so it's nil there.
         let saved = Self.savedTarget
         DebugLog.log(.link, "Starting. Saved device: \(saved?.logDescription ?? "none")")
         if let saved {
             connect(to: saved)
-        } else if !BluetoothCentral.isSupported {
+            return
+        }
+        #if TCP_LINK
+        if !BluetoothCentral.isSupported {
             connect(to: .defaultSimulator)
         }
+        #endif
     }
 
     func connect(to target: ConnectionTarget) {
@@ -113,7 +129,9 @@ final class DashboardModel {
     private func openLink() {
         guard let target else { return }
         let link: TuneLink = switch target {
+        #if TCP_LINK
         case .simulator(let host, let port): TCPLink(host: host, port: port)
+        #endif
         case .bluetooth(let id, let name): bluetooth.makeLink(id: id, name: name)
         }
         link.onEvent = { [weak self] event in self?.handle(event) }

@@ -1,0 +1,236 @@
+# Builds TuneDash in the Release configuration, checks that the development-only
+# TCP link is compiled out, and uploads the build to TestFlight. A pushed v* tag
+# also gets a GitHub release listing the commits since the previous tag.
+# One-time setup (bundle ID, App Store Connect app and API key, secrets): README.md, "TestFlight".
+name: TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: Build and upload
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      # TestFlight needs a new build number for every upload; the version comes from the project.
+      BUILD_NUMBER: ${{ github.run_number }}
+      ARCHIVE_PATH: ${{ github.workspace }}/build/TuneDash.xcarchive
+      EXPORT_PATH: ${{ github.workspace }}/build/export
+      HAS_DISTRIBUTION_CERTIFICATE: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12 != '' }}
+      # Set: manual signing with your own certificate and profile; the API key only uploads.
+      # Not set: automatic signing; the API key also manages profiles and certificates (Admin role).
+      HAS_APP_STORE_PROFILE: ${{ secrets.APP_STORE_PROFILE != '' }}
+    steps:
+      - name: Check secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          missing=()
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if [[ "$HAS_APP_STORE_PROFILE" == true && "$HAS_DISTRIBUTION_CERTIFICATE" != true ]]; then
+            missing+=("DISTRIBUTION_CERTIFICATE_P12 (needed with APP_STORE_PROFILE)")
+          fi
+          if ((${#missing[@]})); then
+            echo "::error::Missing repository secrets: ${missing[*]}. See README.md, \"TestFlight\"."
+            exit 1
+          fi
+          if [[ "$HAS_APP_STORE_PROFILE" == true ]]; then
+            echo "Signing: manual, with your distribution certificate and App Store profile"
+          else
+            echo "Signing: automatic, through the App Store Connect API key"
+          fi
+
+      - uses: actions/checkout@v5
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Test TuneKit
+        run: swift test --package-path TuneKit
+
+      # Unsigned on purpose: the export step below signs it for distribution, so
+      # the runner needs no development certificate.
+      - name: Archive
+        run: |
+          xcodebuild archive \
+            -project TuneDash.xcodeproj \
+            -scheme TuneDash \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+
+      - name: Check that the TCP link is compiled out
+        run: ci/check-no-tcp-link.sh "$ARCHIVE_PATH/Products/Applications/TuneDash.app"
+
+      - name: Install App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          key_path="$RUNNER_TEMP/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          mkdir -p "$(dirname "$key_path")"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_path"
+          chmod 600 "$key_path"
+          echo "ASC_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      # Required for manual signing. With automatic signing it's optional: without
+      # it, Xcode signs with a cloud-managed distribution certificate.
+      - name: Install distribution certificate
+        if: env.HAS_DISTRIBUTION_CERTIFICATE == 'true'
+        env:
+          DISTRIBUTION_CERTIFICATE_P12: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12 }}
+          DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -base64 24)"
+          certificate="$RUNNER_TEMP/distribution.p12"
+          printf '%s' "$DISTRIBUTION_CERTIFICATE_P12" | base64 --decode -o "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -P "$DISTRIBUTION_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$certificate"
+          echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Install App Store profile
+        if: env.HAS_APP_STORE_PROFILE == 'true'
+        env:
+          APP_STORE_PROFILE: ${{ secrets.APP_STORE_PROFILE }}
+        run: |
+          profile="$RUNNER_TEMP/AppStore.mobileprovision"
+          decoded="$RUNNER_TEMP/AppStore.plist"
+          # openssl only unwraps the signed plist; Xcode checks the signature when it signs.
+          if ! printf '%s' "$APP_STORE_PROFILE" | base64 --decode -o "$profile" ||
+             ! openssl smime -verify -noverify -inform der -in "$profile" -out "$decoded" 2>/dev/null; then
+            echo "::error::APP_STORE_PROFILE isn't a base64-encoded .mobileprovision file."
+            exit 1
+          fi
+          read_profile() { /usr/libexec/PlistBuddy -c "Print :$1" "$decoded" 2>/dev/null; }
+
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ARCHIVE_PATH/Products/Applications/TuneDash.app/Info.plist")
+          app_id=$(read_profile Entitlements:application-identifier || true)
+          if [[ "${app_id#*.}" != "$bundle_id" ]]; then
+            echo "::error::APP_STORE_PROFILE is for '${app_id#*.}', but the app is '$bundle_id'."
+            exit 1
+          fi
+          if read_profile ProvisionedDevices > /dev/null || read_profile ProvisionsAllDevices > /dev/null; then
+            echo "::error::APP_STORE_PROFILE is a development, ad hoc or in-house profile. Create one of type App Store Connect."
+            exit 1
+          fi
+          echo "The App Store profile expires on $(read_profile ExpirationDate)."
+
+          uuid=$(read_profile UUID)
+          profiles_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles_dir"
+          cp "$profile" "$profiles_dir/$uuid.mobileprovision"
+          rm "$profile" "$decoded"
+
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          cp ci/ExportOptions.plist "$options"
+          /usr/libexec/PlistBuddy \
+            -c 'Set :signingStyle manual' \
+            -c 'Add :signingCertificate string "Apple Distribution"' \
+            -c 'Add :provisioningProfiles dict' \
+            -c "Add :provisioningProfiles:$bundle_id string $uuid" \
+            "$options"
+          echo "EXPORT_OPTIONS=$options" >> "$GITHUB_ENV"
+          echo "INSTALLED_PROFILE=$profiles_dir/$uuid.mobileprovision" >> "$GITHUB_ENV"
+
+      - name: Sign and upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          # With manual signing the API key is only used to upload, so Xcode
+          # mustn't try to manage profiles or certificates with it.
+          provisioning=(-allowProvisioningUpdates)
+          if [[ "$HAS_APP_STORE_PROFILE" == true ]]; then
+            provisioning=()
+          fi
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportOptionsPlist "${EXPORT_OPTIONS:-ci/ExportOptions.plist}" \
+            -exportPath "$EXPORT_PATH" \
+            ${provisioning[@]+"${provisioning[@]}"} \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Summary
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ARCHIVE_PATH/Products/Applications/TuneDash.app/Info.plist")
+          echo "Uploaded TuneDash $version ($BUILD_NUMBER) to TestFlight. It shows up there once App Store Connect has processed it." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect distribution logs
+        if: failure()
+        run: |
+          mkdir -p "$EXPORT_PATH"
+          cp -R "$(getconf DARWIN_USER_TEMP_DIR)"/*.xcdistributionlogs "$EXPORT_PATH"/ 2>/dev/null || true
+
+      # The logs name the team, the signing certificate and the profiles. Anyone
+      # signed in to GitHub can download a public repository's artifacts, so
+      # they're only uploaded while the repository is private.
+      - uses: actions/upload-artifact@v4
+        if: failure() && github.event.repository.private
+        with:
+          name: distribution-logs
+          path: build/export
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Note on distribution logs
+        if: failure() && !github.event.repository.private
+        run: |
+          echo "Distribution logs weren't uploaded: the repository is public, and anyone signed in to GitHub can download its artifacts. On a self-hosted runner they're still in the runner user's \`getconf DARWIN_USER_TEMP_DIR\` folder." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/private_keys"
+          if [[ -n "${INSTALLED_PROFILE:-}" ]]; then
+            rm -f "$INSTALLED_PROFILE"
+          fi
+          if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then
+            security delete-keychain "$SIGNING_KEYCHAIN" || true
+          fi
+
+  # Only after a successful upload, so every release matches a TestFlight build.
+  release:
+    name: GitHub release
+    needs: testflight
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          # --generate-notes lists the commits and PRs since the previous tag.
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --notes "TestFlight build $BUILD_NUMBER." \
+            --generate-notes \
+            --verify-tag
