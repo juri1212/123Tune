@@ -26,6 +26,9 @@ jobs:
       ARCHIVE_PATH: ${{ github.workspace }}/build/TuneDash.xcarchive
       EXPORT_PATH: ${{ github.workspace }}/build/export
       HAS_DISTRIBUTION_CERTIFICATE: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12 != '' }}
+      # Set: manual signing with your own certificate and profile; the API key only uploads.
+      # Not set: automatic signing; the API key also manages profiles and certificates (Admin role).
+      HAS_APP_STORE_PROFILE: ${{ secrets.APP_STORE_PROFILE != '' }}
     steps:
       - name: Check secrets
         env:
@@ -37,9 +40,17 @@ jobs:
           for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
             [[ -n "${!name}" ]] || missing+=("$name")
           done
+          if [[ "$HAS_APP_STORE_PROFILE" == true && "$HAS_DISTRIBUTION_CERTIFICATE" != true ]]; then
+            missing+=("DISTRIBUTION_CERTIFICATE_P12 (needed with APP_STORE_PROFILE)")
+          fi
           if ((${#missing[@]})); then
             echo "::error::Missing repository secrets: ${missing[*]}. See README.md, \"TestFlight\"."
             exit 1
+          fi
+          if [[ "$HAS_APP_STORE_PROFILE" == true ]]; then
+            echo "Signing: manual, with your distribution certificate and App Store profile"
+          else
+            echo "Signing: automatic, through the App Store Connect API key"
           fi
 
       - uses: actions/checkout@v5
@@ -77,8 +88,8 @@ jobs:
           chmod 600 "$key_path"
           echo "ASC_KEY_PATH=$key_path" >> "$GITHUB_ENV"
 
-      # Optional. Without it, Xcode signs with a cloud-managed distribution
-      # certificate, which needs an API key with the Admin role.
+      # Required for manual signing. With automatic signing it's optional: without
+      # it, Xcode signs with a cloud-managed distribution certificate.
       - name: Install distribution certificate
         if: env.HAS_DISTRIBUTION_CERTIFICATE == 'true'
         env:
@@ -98,16 +109,66 @@ jobs:
           rm "$certificate"
           echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
+      - name: Install App Store profile
+        if: env.HAS_APP_STORE_PROFILE == 'true'
+        env:
+          APP_STORE_PROFILE: ${{ secrets.APP_STORE_PROFILE }}
+        run: |
+          profile="$RUNNER_TEMP/AppStore.mobileprovision"
+          decoded="$RUNNER_TEMP/AppStore.plist"
+          # openssl only unwraps the signed plist; Xcode checks the signature when it signs.
+          if ! printf '%s' "$APP_STORE_PROFILE" | base64 --decode -o "$profile" ||
+             ! openssl smime -verify -noverify -inform der -in "$profile" -out "$decoded" 2>/dev/null; then
+            echo "::error::APP_STORE_PROFILE isn't a base64-encoded .mobileprovision file."
+            exit 1
+          fi
+          read_profile() { /usr/libexec/PlistBuddy -c "Print :$1" "$decoded" 2>/dev/null; }
+
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ARCHIVE_PATH/Products/Applications/TuneDash.app/Info.plist")
+          app_id=$(read_profile Entitlements:application-identifier || true)
+          if [[ "${app_id#*.}" != "$bundle_id" ]]; then
+            echo "::error::APP_STORE_PROFILE is for '${app_id#*.}', but the app is '$bundle_id'."
+            exit 1
+          fi
+          if read_profile ProvisionedDevices > /dev/null || read_profile ProvisionsAllDevices > /dev/null; then
+            echo "::error::APP_STORE_PROFILE is a development, ad hoc or in-house profile. Create one of type App Store Connect."
+            exit 1
+          fi
+          echo "The App Store profile expires on $(read_profile ExpirationDate)."
+
+          uuid=$(read_profile UUID)
+          profiles_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles_dir"
+          cp "$profile" "$profiles_dir/$uuid.mobileprovision"
+          rm "$profile" "$decoded"
+
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          cp ci/ExportOptions.plist "$options"
+          /usr/libexec/PlistBuddy \
+            -c 'Set :signingStyle manual' \
+            -c 'Add :signingCertificate string "Apple Distribution"' \
+            -c 'Add :provisioningProfiles dict' \
+            -c "Add :provisioningProfiles:$bundle_id string $uuid" \
+            "$options"
+          echo "EXPORT_OPTIONS=$options" >> "$GITHUB_ENV"
+          echo "INSTALLED_PROFILE=$profiles_dir/$uuid.mobileprovision" >> "$GITHUB_ENV"
+
       - name: Sign and upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          # With manual signing the API key is only used to upload, so Xcode
+          # mustn't try to manage profiles or certificates with it.
+          provisioning=(-allowProvisioningUpdates)
+          if [[ "$HAS_APP_STORE_PROFILE" == true ]]; then
+            provisioning=()
+          fi
           xcodebuild -exportArchive \
             -archivePath "$ARCHIVE_PATH" \
-            -exportOptionsPlist ci/ExportOptions.plist \
+            -exportOptionsPlist "${EXPORT_OPTIONS:-ci/ExportOptions.plist}" \
             -exportPath "$EXPORT_PATH" \
-            -allowProvisioningUpdates \
+            ${provisioning[@]+"${provisioning[@]}"} \
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
@@ -143,6 +204,9 @@ jobs:
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/private_keys"
+          if [[ -n "${INSTALLED_PROFILE:-}" ]]; then
+            rm -f "$INSTALLED_PROFILE"
+          fi
           if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then
             security delete-keychain "$SIGNING_KEYCHAIN" || true
           fi

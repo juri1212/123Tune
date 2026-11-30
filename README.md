@@ -55,7 +55,9 @@ One-time setup:
 
 1. **Bundle ID.** Register the app's bundle ID (`com.be4th.TuneDash`) under *Certificates, Identifiers & Profiles → Identifiers*. In a fork, first change `PRODUCT_BUNDLE_IDENTIFIER` (both configurations of the TuneDash target) and `teamID` in `ci/ExportOptions.plist` to your own.
 2. **App record.** In App Store Connect, *Apps → + → New App*, with that bundle ID.
-3. **API key.** In App Store Connect, *Users and Access → Integrations → App Store Connect API → Team Keys*, create a key with the **Admin** role. That role lets Xcode sign with a cloud-managed distribution certificate, so no certificate has to be stored in GitHub. You can download the `.p8` file only once.
+3. **API key.** In App Store Connect, *Users and Access → Integrations → App Store Connect API → Team Keys*, create a key. You can download the `.p8` file only once. Pick the role:
+   - **Admin**: Xcode creates the profile and signs with a cloud-managed distribution certificate, so steps 1–4 are all you need.
+   - **App Manager**: the key can upload builds but can't manage certificates or profiles (on an Individual team only the Account Holder can). Also do step 5. The workflow then signs with your own certificate and uses the key only to upload.
 4. **Secrets.** In the GitHub repository, *Settings → Secrets and variables → Actions*:
 
    | Secret | Value |
@@ -64,7 +66,18 @@ One-time setup:
    | `ASC_ISSUER_ID` | the issuer ID shown above the key list |
    | `ASC_PRIVATE_KEY` | the full contents of the `.p8` file |
 
-   Optional: to sign with your own Apple Distribution certificate instead of a cloud-managed one, export it from Keychain Access as a `.p12` and add `DISTRIBUTION_CERTIFICATE_P12` (the output of `base64 -i Certificates.p12`) and `DISTRIBUTION_CERTIFICATE_PASSWORD`.
+5. **Your own certificate and profile** (needed with an App Manager key, optional with Admin):
+   1. Under *Certificates, Identifiers & Profiles → Profiles → +*, choose **App Store Connect** (Distribution), then the bundle ID and your Apple Distribution certificate. Download the profile.
+   2. In Keychain Access → *My Certificates*, export *Apple Distribution: …* as a `.p12` with a password.
+   3. Add three more secrets:
+
+      | Secret | Value |
+      |---|---|
+      | `DISTRIBUTION_CERTIFICATE_P12` | the output of `base64 -i Certificates.p12` |
+      | `DISTRIBUTION_CERTIFICATE_PASSWORD` | the `.p12` password |
+      | `APP_STORE_PROFILE` | the output of `base64 -i <profile>.mobileprovision` |
+
+   With `APP_STORE_PROFILE` set, the workflow signs manually and doesn't let Xcode change anything in your developer account. The certificate and the profile expire after a year (the run log shows the profile's date); then make new ones and update these three secrets.
 
 The archive is built unsigned and signed during export, so the runner needs no development certificate. The app declares `ITSAppUsesNonExemptEncryption = NO` (it uses no encryption beyond what iOS provides), so builds don't wait on the export-compliance question in TestFlight.
 
