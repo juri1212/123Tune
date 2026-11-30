@@ -1,0 +1,128 @@
+import CoreBluetooth
+import SwiftUI
+import TuneProtocol
+
+struct ConnectionSheet: View {
+    @Environment(DashboardModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Binding var maxRPM: Double
+    @Binding var redline: Double
+    @AppStorage("simulator.host") private var host = "localhost"
+    @AppStorage("simulator.port") private var port = 12300
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if BluetoothCentral.isSupported {
+                        bluetoothRows
+                    } else {
+                        Text("Bluetooth isn't available in the iOS Simulator. Connect to tune-sim below, or run the app on an iPhone.")
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text(verbatim: "\(TuneBLE.advertisedName) over Bluetooth")
+                }
+
+                Section {
+                    TextField("Host", text: $host)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    TextField("Port", value: $port, format: .number.grouping(.never))
+                        .keyboardType(.numberPad)
+                    Button("Connect to simulator") {
+                        model.connect(to: .simulator(host: host.trimmingCharacters(in: .whitespaces), port: UInt16(clamping: port)))
+                        dismiss()
+                    }
+                } header: {
+                    Text("Mac simulator (tune-sim)")
+                } footer: {
+                    Text("Run `swift run tune-sim` in TuneKit on your Mac. The iOS Simulator reaches it at localhost. From an iPhone, use the Mac's IP address, or Bluetooth above.")
+                }
+
+                Section("Gauge") {
+                    Stepper(value: $maxRPM, in: 4000...12000, step: 1000) {
+                        LabeledContent("Scale", value: "\(Int(maxRPM)) rpm")
+                    }
+                    Stepper(value: $redline, in: 2000...maxRPM, step: 250) {
+                        LabeledContent("Redline", value: "\(Int(redline)) rpm")
+                    }
+                }
+
+                if model.target != nil {
+                    Section {
+                        Button("Disconnect", role: .destructive) {
+                            model.disconnect()
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Connection")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .onChange(of: maxRPM) {
+                redline = min(redline, maxRPM)
+            }
+            .onAppear {
+                if BluetoothCentral.isSupported { model.bluetooth.startScan() }
+            }
+            .onDisappear {
+                model.bluetooth.stopScan()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bluetoothRows: some View {
+        let central = model.bluetooth
+        switch central.state {
+        case .poweredOff:
+            Label("Bluetooth is off", systemImage: "exclamationmark.triangle")
+        case .unauthorized:
+            Label("Allow Bluetooth access for TuneDash in Settings", systemImage: "lock")
+        case .unsupported:
+            Label("This device doesn't support Bluetooth LE", systemImage: "xmark.circle")
+        default:
+            if central.devices.isEmpty {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text(verbatim: "Searching for \(TuneBLE.advertisedName)…")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ForEach(central.devices) { device in
+                Button {
+                    model.connect(to: .bluetooth(id: device.id, name: device.name))
+                    dismiss()
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: device.name)
+                                .foregroundStyle(.primary)
+                            Text(device.id.uuidString.prefix(8))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if case .bluetooth(let id, _) = model.target, id == device.id {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(.tint)
+                        }
+                        Image(systemName: "cellularbars", variableValue: signal(device.rssi))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func signal(_ rssi: Int) -> Double {
+        min(1, max(0, Double(rssi + 95) / 45))
+    }
+}

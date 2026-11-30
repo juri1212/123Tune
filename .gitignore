@@ -1,0 +1,13 @@
+.DS_Store
+
+# SwiftPM
+TuneKit/.build/
+TuneKit/.swiftpm/
+
+# Xcode
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Upstream reference repo (its own git checkout)
+123Tune-plus-Simulator/

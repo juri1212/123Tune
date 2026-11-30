@@ -1,0 +1,157 @@
+import Foundation
+
+/// A fake engine that gives the dashboard something worth looking at.
+///
+/// The upstream simulator holds a fixed 1500 rpm. This model drives through
+/// the gears, idles, blips the throttle and hits the 4650 rpm rev limiter that
+/// is the simulator's default RPM limit.
+struct EngineModel {
+    enum Profile: Equatable {
+        /// Pull away, shift through four gears, cruise, coast, idle, blip to the limiter.
+        case drive
+        /// Smooth sweep idle → limiter → idle.
+        case sweep
+        case idle
+        /// Hold a fixed rpm.
+        case hold(Double)
+
+        init?(argument: String) {
+            switch argument.lowercased() {
+            case "drive": self = .drive
+            case "sweep": self = .sweep
+            case "idle": self = .idle
+            default:
+                guard let rpm = Double(argument), rpm >= 0 else { return nil }
+                self = .hold(rpm)
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .drive: "drive"
+            case .sweep: "sweep"
+            case .idle: "idle"
+            case .hold(let rpm): "hold \(Int(rpm))"
+            }
+        }
+    }
+
+    /// One piece of the drive cycle: ramp rpm from → to while holding a manifold pressure.
+    private struct Segment {
+        var duration: Double
+        var from: Double
+        var to: Double
+        var kPa: Double
+        var easeOut = false
+    }
+
+    private static let idleRPM = 850.0
+
+    private static let driveCycle: [Segment] = [
+        .init(duration: 4, from: 850, to: 850, kPa: 35),
+        // 1st
+        .init(duration: 1.6, from: 850, to: 4200, kPa: 92),
+        .init(duration: 0.4, from: 4200, to: 2500, kPa: 28),
+        // 2nd
+        .init(duration: 2.4, from: 2500, to: 4300, kPa: 88),
+        .init(duration: 0.4, from: 4300, to: 2900, kPa: 28),
+        // 3rd
+        .init(duration: 3.5, from: 2900, to: 4400, kPa: 80),
+        .init(duration: 0.4, from: 4400, to: 3200, kPa: 28),
+        // 4th, then cruise
+        .init(duration: 4, from: 3200, to: 3400, kPa: 70, easeOut: true),
+        .init(duration: 6, from: 3400, to: 3300, kPa: 55),
+        // Coast down and idle
+        .init(duration: 6, from: 3300, to: 1300, kPa: 22, easeOut: true),
+        .init(duration: 0.8, from: 1300, to: 900, kPa: 30, easeOut: true),
+        .init(duration: 3, from: 900, to: 850, kPa: 35),
+        // Blips in neutral; the last one runs into the limiter
+        .init(duration: 0.5, from: 850, to: 3000, kPa: 75),
+        .init(duration: 0.9, from: 3000, to: 900, kPa: 24, easeOut: true),
+        .init(duration: 1.5, from: 900, to: 850, kPa: 35),
+        .init(duration: 0.6, from: 850, to: 4900, kPa: 92),
+        .init(duration: 1.5, from: 4900, to: 4900, kPa: 92),
+        .init(duration: 1.2, from: 4900, to: 900, kPa: 22, easeOut: true),
+    ]
+    private static let driveCycleLength = driveCycle.reduce(0) { $0 + $1.duration }
+
+    var profile: Profile {
+        didSet { time = 0 }
+    }
+    var rpmLimit: Double
+
+    private(set) var rpm = 0.0
+    private(set) var manifoldPressure = 100.0
+    private(set) var temperature = 18.0
+    private(set) var voltage = 12.4
+    private(set) var coilCurrent = 0.0
+    private(set) var limiterActive = false
+
+    private var time = 0.0
+    private var uptime = 0.0
+    private var generator = SystemRandomNumberGenerator()
+
+    init(profile: Profile, rpmLimit: Double) {
+        self.profile = profile
+        self.rpmLimit = rpmLimit
+    }
+
+    mutating func step(_ dt: Double) {
+        time += dt
+        uptime += dt
+
+        var (targetRPM, targetKPa) = target(at: time)
+        if targetRPM > 0 {
+            targetRPM += noise(targetRPM < 1000 ? 18 : 30)
+        }
+
+        // Lag so the needle doesn't jump between segments.
+        rpm += (targetRPM - rpm) * min(1, dt * 9)
+        manifoldPressure += (targetKPa - manifoldPressure) * min(1, dt * 6)
+
+        // Rev limiter: the ignition cuts sparks, rpm bounces just under the limit.
+        limiterActive = rpm >= rpmLimit
+        if limiterActive {
+            rpm = rpmLimit - Double.random(in: 0...120, using: &generator)
+        }
+        rpm = max(0, rpm)
+
+        // Warm up from ambient to ~65 °C in a few minutes.
+        temperature += (65 - temperature) * min(1, dt / 150)
+
+        let charging = rpm > 1100
+        let targetVoltage = rpm < 100 ? 12.4 : (charging ? 14.2 : 13.5)
+        voltage += (targetVoltage - voltage) * min(1, dt * 2) + noise(0.02)
+
+        // Dwell gets shorter as rpm rises, so average coil current drops a bit.
+        coilCurrent = rpm < 100 ? 0 : max(0, 3.1 - rpm / 8000 * 0.7 + noise(0.05))
+    }
+
+    private func target(at t: Double) -> (rpm: Double, kPa: Double) {
+        switch profile {
+        case .idle:
+            return (Self.idleRPM, 35)
+        case .hold(let value):
+            return (value, value < 1000 ? 35 : 60)
+        case .sweep:
+            let phase = 0.5 - 0.5 * cos(2 * .pi * t / 10)
+            let rpm = Self.idleRPM + (rpmLimit + 150 - Self.idleRPM) * phase
+            return (rpm, 30 + 60 * phase)
+        case .drive:
+            var local = t.truncatingRemainder(dividingBy: Self.driveCycleLength)
+            for segment in Self.driveCycle {
+                if local <= segment.duration {
+                    var f = local / segment.duration
+                    if segment.easeOut { f = 1 - (1 - f) * (1 - f) }
+                    return (segment.from + (segment.to - segment.from) * f, segment.kPa)
+                }
+                local -= segment.duration
+            }
+            return (Self.idleRPM, 35)
+        }
+    }
+
+    private mutating func noise(_ amplitude: Double) -> Double {
+        Double.random(in: -amplitude...amplitude, using: &generator)
+    }
+}

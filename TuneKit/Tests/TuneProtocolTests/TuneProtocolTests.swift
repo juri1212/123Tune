@@ -1,0 +1,102 @@
+import Testing
+@testable import TuneProtocol
+
+/// Frames captured from a real 123\TUNE+ and the reading the official app
+/// showed for them (see the comments in the upstream simulator).
+struct CapturedFrameTests {
+    @Test(arguments: [
+        ([0x30, 0x31, 0x34, 0x45, 0x20], 1000.0),
+        ([0x30, 0x32, 0x30, 0x42, 0x20], 1600.0),
+        ([0x30, 0x39, 0x30, 0x49, 0x20], 7200.0),
+        ([0x30, 0x30, 0x41, 0x51, 0x20], 500.0),
+    ] as [([UInt8], Double)])
+    func rpm(bytes: [UInt8], expected: Double) throws {
+        let frame = try #require(LiveFrame(bytes: bytes))
+        #expect(frame.channel == .rpm)
+        #expect(TuneScale.rpm(frame.value) == expected)
+        #expect(frame.bytes == bytes)
+    }
+
+    @Test func otherChannels() throws {
+        var data = LiveData()
+        for bytes: [UInt8] in [
+            [0x31, 0x41, 0x30, 0x52, 0x20], // 32.0° advance
+            [0x32, 0x36, 0x34, 0x4C, 0x20], // 100 kPa (0 bar)
+            [0x33, 0x33, 0x30, 0x46, 0x20], // 18 °C
+            [0x34, 0x31, 0x31, 0x46, 0x20], // tuning mode on
+            [0x35, 0x31, 0x30, 0x46, 0x20], // 1.85 A
+            [0x41, 0x34, 0x30, 0x55, 0x20], // 14.1 V
+            [0x42, 0x34, 0x35, 0x5B, 0x0D], // status
+        ] {
+            data.apply(try #require(LiveFrame(bytes: bytes), "\(bytes)"))
+        }
+        #expect(data.advance == 32.0)
+        #expect(data.manifoldPressure == 100)
+        #expect(data.temperature == 18)
+        #expect(data.tuningMode == true)
+        #expect(abs(data.coilCurrent! - 1.85) < 0.001)
+        #expect(abs(data.voltage! - 14.1) < 0.001)
+    }
+
+    /// 'E' counts as 21 in the checksum, not 14.
+    @Test func checksumUsesASCIIDistance() {
+        #expect(LiveFrame.checksum(0x32, 0x35, 0x45) == 0x5C)
+        #expect(LiveFrame(channel: .manifoldPressure, value: 0x5E).bytes == [0x32, 0x35, 0x45, 0x5C, 0x20])
+    }
+
+    @Test func rejectsBadChecksum() {
+        #expect(LiveFrame(bytes: [0x30, 0x31, 0x34, 0x46, 0x20]) == nil)
+    }
+}
+
+struct ScaleTests {
+    @Test func roundTrips() {
+        #expect(TuneScale.rpm(TuneScale.encodeRPM(4650)) == 4650)
+        #expect(TuneScale.rpm(TuneScale.encodeRPM(1234)) == 1200)
+        #expect(TuneScale.advance(TuneScale.encodeAdvance(20.0)) == 20.0)
+        #expect(TuneScale.temperature(TuneScale.encodeTemperature(-20)) == -20)
+        #expect(TuneScale.encodeRPM(99_999) == 255)
+        #expect(TuneScale.encodeAdvance(-4) == 0)
+    }
+}
+
+struct StreamDecoderTests {
+    @Test func splitAndJoinedNotifications() {
+        let rpm = LiveFrame(channel: .rpm, value: 0x3A).bytes
+        let adv = LiveFrame(channel: .advance, value: 0x60).bytes
+        let stream = rpm + adv
+
+        var decoder = TuneStreamDecoder()
+        #expect(decoder.feed(stream.prefix(3)).isEmpty)
+        let messages = decoder.feed(stream.dropFirst(3))
+        #expect(messages == [.live(LiveFrame(channel: .rpm, value: 0x3A)), .live(LiveFrame(channel: .advance, value: 0x60))])
+    }
+
+    @Test func skipsEchoesAndGarbage() {
+        var decoder = TuneStreamDecoder()
+        let rpm = LiveFrame(channel: .rpm, value: 0x14).bytes
+        let messages = decoder.feed([0x0D, 0x24, 0xFF] + rpm)
+        #expect(messages == [.live(LiveFrame(channel: .rpm, value: 0x14))])
+        #expect(decoder.skippedBytes == 3)
+    }
+
+    @Test func versionResponse() throws {
+        // Captured: v@\r + "43" "49" "74" + "41-10-45 "
+        let captured: [UInt8] = [0x76, 0x40, 0x0D, 0x34, 0x33, 0x34, 0x39, 0x37, 0x34,
+                                 0x34, 0x31, 0x2D, 0x31, 0x30, 0x2D, 0x34, 0x35, 0x20]
+        var decoder = TuneStreamDecoder()
+        #expect(decoder.feed(captured.prefix(1)).isEmpty)
+        let messages = decoder.feed(captured.dropFirst() + LiveFrame(channel: .rpm, value: 1).bytes)
+        #expect(messages.count == 2)
+        guard case .version(let report) = messages.first else {
+            Issue.record("expected version report")
+            return
+        }
+        #expect(report.firmware == "41-10-45")
+        #expect(report.temperature == 43)
+        #expect(report.manifoldPressure == 116)
+
+        let encoded = VersionReport.encode(voltage: report.voltage, temperature: 43, manifoldPressure: 116, firmware: "41-10-45")
+        #expect(encoded == captured)
+    }
+}
