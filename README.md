@@ -39,7 +39,7 @@ While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-`
 
 The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as the real unit. Run the app on an iPhone, tap the antenna button and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
 
-To run on a device, set your team under *Signing & Capabilities* and change the bundle ID (`com.example.TuneDash`).
+To run on a device under your own Apple account, set your team under *Signing & Capabilities* and change the bundle ID (`com.be4th.TuneDash`).
 
 ## Debug and Release builds
 
@@ -53,7 +53,7 @@ The TCP link to `tune-sim` is for development only. It's compiled only when the 
 
 One-time setup:
 
-1. **Bundle ID.** Replace `com.example.TuneDash` with an ID of your own (`PRODUCT_BUNDLE_IDENTIFIER`, in both configurations of the TuneDash target) and register it under *Certificates, Identifiers & Profiles → Identifiers*.
+1. **Bundle ID.** Register the app's bundle ID (`com.be4th.TuneDash`) under *Certificates, Identifiers & Profiles → Identifiers*. In a fork, first change `PRODUCT_BUNDLE_IDENTIFIER` (both configurations of the TuneDash target) and `teamID` in `ci/ExportOptions.plist` to your own.
 2. **App record.** In App Store Connect, *Apps → + → New App*, with that bundle ID.
 3. **API key.** In App Store Connect, *Users and Access → Integrations → App Store Connect API → Team Keys*, create a key with the **Admin** role. That role lets Xcode sign with a cloud-managed distribution certificate, so no certificate has to be stored in GitHub. You can download the `.p8` file only once.
 4. **Secrets.** In the GitHub repository, *Settings → Secrets and variables → Actions*:
