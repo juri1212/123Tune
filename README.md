@@ -10,6 +10,8 @@ An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulato
 │   ├── Sources/TuneProtocol   frame decoder/encoder, BLE UUIDs (shared by app and simulator)
 │   ├── Sources/TuneSim        `tune-sim`, the macOS simulator
 │   └── Tests/                 protocol tests against frames captured from a real unit
+├── ci/                        TestFlight export options, release-build check
+├── .github/workflows/         TestFlight upload
 └── 123Tune-plus-Simulator/    upstream reverse-engineering repo (iafilius), kept for reference
 ```
 
@@ -20,7 +22,7 @@ cd TuneKit
 swift run tune-sim            # streams a simulated drive cycle
 ```
 
-Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simulator. In the Simulator the app connects to `localhost:12300` by itself.
+Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simulator. In the Simulator, a Debug build connects to `localhost:12300` by itself.
 
 `tune-sim` options:
 
@@ -38,6 +40,33 @@ While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-`
 The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as the real unit. Run the app on an iPhone, tap the antenna button and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
 
 To run on a device, set your team under *Signing & Capabilities* and change the bundle ID (`com.example.TuneDash`).
+
+## Debug and Release builds
+
+The TCP link to `tune-sim` is for development only. It's compiled only when the `TCP_LINK` Swift flag is set, and the project sets that flag for the Debug configuration only. Release builds (Archive, TestFlight, App Store) contain no TCP code, don't link `Network.framework` and don't ask for local network access; they connect over Bluetooth only.
+
+`ci/check-no-tcp-link.sh path/to/TuneDash.app` checks a built app for any trace of the TCP link. CI runs it before every upload.
+
+## TestFlight
+
+`.github/workflows/testflight.yml` runs the TuneKit tests, archives the Release configuration, runs the TCP check, then signs the build and uploads it to TestFlight. Start it from *Actions → TestFlight → Run workflow*, or push a tag such as `v0.1`. The build number is the workflow's run number. The version is `MARKETING_VERSION` in the project.
+
+One-time setup:
+
+1. **Bundle ID.** Replace `com.example.TuneDash` with an ID of your own (`PRODUCT_BUNDLE_IDENTIFIER`, in both configurations of the TuneDash target) and register it under *Certificates, Identifiers & Profiles → Identifiers*.
+2. **App record.** In App Store Connect, *Apps → + → New App*, with that bundle ID.
+3. **API key.** In App Store Connect, *Users and Access → Integrations → App Store Connect API → Team Keys*, create a key with the **Admin** role. That role lets Xcode sign with a cloud-managed distribution certificate, so no certificate has to be stored in GitHub. You can download the `.p8` file only once.
+4. **Secrets.** In the GitHub repository, *Settings → Secrets and variables → Actions*:
+
+   | Secret | Value |
+   |---|---|
+   | `ASC_KEY_ID` | the key's ID |
+   | `ASC_ISSUER_ID` | the issuer ID shown above the key list |
+   | `ASC_PRIVATE_KEY` | the full contents of the `.p8` file |
+
+   Optional: to sign with your own Apple Distribution certificate instead of a cloud-managed one, export it from Keychain Access as a `.p12` and add `DISTRIBUTION_CERTIFICATE_P12` (the output of `base64 -i Certificates.p12`) and `DISTRIBUTION_CERTIFICATE_PASSWORD`.
+
+The archive is built unsigned and signed during export, so the runner needs no development certificate. The app declares `ITSAppUsesNonExemptEncryption = NO` (it uses no encryption beyond what iOS provides), so builds don't wait on the export-compliance question in TestFlight.
 
 ## Why not run the upstream simulator directly?
 

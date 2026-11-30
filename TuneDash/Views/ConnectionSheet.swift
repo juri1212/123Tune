@@ -7,8 +7,10 @@ struct ConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var maxRPM: Double
     @Binding var redline: Double
+    #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
     @AppStorage("simulator.port") private var port = 12300
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -17,29 +19,21 @@ struct ConnectionSheet: View {
                     if BluetoothCentral.isSupported {
                         bluetoothRows
                     } else {
+                        #if TCP_LINK
                         Text("Bluetooth isn't available in the iOS Simulator. Connect to tune-sim below, or run the app on an iPhone.")
                             .foregroundStyle(.secondary)
+                        #else
+                        Text("Bluetooth isn't available in the iOS Simulator. Run the app on an iPhone.")
+                            .foregroundStyle(.secondary)
+                        #endif
                     }
                 } header: {
                     Text(verbatim: "\(TuneBLE.advertisedName) over Bluetooth")
                 }
 
-                Section {
-                    TextField("Host", text: $host)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    TextField("Port", value: $port, format: .number.grouping(.never))
-                        .keyboardType(.numberPad)
-                    Button("Connect to simulator") {
-                        model.connect(to: .simulator(host: host.trimmingCharacters(in: .whitespaces), port: UInt16(clamping: port)))
-                        dismiss()
-                    }
-                } header: {
-                    Text("Mac simulator (tune-sim)")
-                } footer: {
-                    Text("Run `swift run tune-sim` in TuneKit on your Mac. The iOS Simulator reaches it at localhost. From an iPhone, use the Mac's IP address, or Bluetooth above.")
-                }
+                #if TCP_LINK
+                simulatorSection
+                #endif
 
                 Section("Gauge") {
                     Stepper(value: $maxRPM, in: 4000...12000, step: 1000) {
@@ -77,6 +71,27 @@ struct ConnectionSheet: View {
             }
         }
     }
+
+    #if TCP_LINK
+    private var simulatorSection: some View {
+        Section {
+            TextField("Host", text: $host)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+            TextField("Port", value: $port, format: .number.grouping(.never))
+                .keyboardType(.numberPad)
+            Button("Connect to simulator") {
+                model.connect(to: .simulator(host: host.trimmingCharacters(in: .whitespaces), port: UInt16(clamping: port)))
+                dismiss()
+            }
+        } header: {
+            Text("Mac simulator (tune-sim)")
+        } footer: {
+            Text("Run `swift run tune-sim` in TuneKit on your Mac. The iOS Simulator reaches it at localhost. From an iPhone, use the Mac's IP address, or Bluetooth above.")
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var bluetoothRows: some View {
