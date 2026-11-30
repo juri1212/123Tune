@@ -123,12 +123,21 @@ jobs:
           mkdir -p "$EXPORT_PATH"
           cp -R "$(getconf DARWIN_USER_TEMP_DIR)"/*.xcdistributionlogs "$EXPORT_PATH"/ 2>/dev/null || true
 
+      # The logs name the team, the signing certificate and the profiles. Anyone
+      # signed in to GitHub can download a public repository's artifacts, so
+      # they're only uploaded while the repository is private.
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && github.event.repository.private
         with:
           name: distribution-logs
           path: build/export
           if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Note on distribution logs
+        if: failure() && !github.event.repository.private
+        run: |
+          echo "Distribution logs weren't uploaded: the repository is public, and anyone signed in to GitHub can download its artifacts. On a self-hosted runner they're still in the runner user's \`getconf DARWIN_USER_TEMP_DIR\` folder." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up signing material
         if: always()
