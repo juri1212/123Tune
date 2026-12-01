@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Classic British-style rev counter: polished chrome bezel, charcoal face with cream
-/// numerals (×100 r/min), a silver centre disc with a hatched red sector, a drum counter
+/// Classic British-style rev counter: cream bezel, charcoal face with cream
+/// numerals (×100 r/min), a cream centre disc with a hatched red sector, a drum counter
 /// for the exact rpm, a red tell-tale needle for the peak and a jewel that lights at the
 /// redline.
 struct RevCounterGauge: View {
@@ -81,7 +81,7 @@ struct RevCounterGauge: View {
             .animation(needleAnimation, value: shownRPM)
     }
 
-    /// Black collar under a spun-aluminium cap.
+    /// Black collar under a cream domed cap.
     private func hub(_ r: CGFloat) -> some View {
         ZStack {
             Circle()
@@ -90,12 +90,12 @@ struct RevCounterGauge: View {
             Circle()
                 .fill(AngularGradient(
                     stops: [
-                        .init(color: Color(white: 0.95), location: 0.00),
-                        .init(color: Color(white: 0.55), location: 0.20),
-                        .init(color: Color(white: 0.80), location: 0.38),
-                        .init(color: Color(white: 0.40), location: 0.58),
-                        .init(color: Color(white: 0.88), location: 0.78),
-                        .init(color: Color(white: 0.95), location: 1.00),
+                        .init(color: Vintage.cream(1.00), location: 0.00),
+                        .init(color: Vintage.cream(0.45), location: 0.20),
+                        .init(color: Vintage.cream(0.80), location: 0.38),
+                        .init(color: Vintage.cream(0.30), location: 0.58),
+                        .init(color: Vintage.cream(0.90), location: 0.78),
+                        .init(color: Vintage.cream(1.00), location: 1.00),
                     ],
                     center: .center,
                     angle: .degrees(-60)
@@ -143,7 +143,7 @@ private struct Dial: View {
 
     private func drawBezel(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
         let outer = circle(c, r)
-        context.fill(outer, with: .conicGradient(Vintage.chromeStops, center: c, angle: .degrees(-90)))
+        context.fill(outer, with: .conicGradient(Vintage.trimStops, center: c, angle: .degrees(-90)))
         // Roll the edges over so the ring reads as a rounded, polished rim.
         context.stroke(circle(c, r * 0.985), with: .color(.white.opacity(0.35)), lineWidth: r * 0.012)
         context.stroke(circle(c, r * 0.995), with: .color(.black.opacity(0.6)), lineWidth: r * 0.01)
@@ -199,7 +199,7 @@ private struct Dial: View {
         let disc = circle(c, r * Self.discRadius)
         context.drawLayer { layer in
             layer.addFilter(.shadow(color: .black.opacity(0.7), radius: r * 0.03))
-            layer.fill(disc, with: .conicGradient(Vintage.silverStops, center: c, angle: .degrees(-90)))
+            layer.fill(disc, with: .conicGradient(Vintage.discStops, center: c, angle: .degrees(-90)))
         }
         context.fill(disc, with: .radialGradient(
             Gradient(colors: [.white.opacity(0.18), .clear]),
@@ -311,7 +311,7 @@ private struct DrumCounter: View {
                     .background(
                         LinearGradient(
                             colors: last
-                                ? [Color(white: 0.55), Vintage.ivory, Color(white: 0.55)]
+                                ? [Vintage.cream(0.3), Vintage.ivory, Vintage.cream(0.3)]
                                 : [Color(white: 0.0), Color(white: 0.16), Color(white: 0.0)],
                             startPoint: .top, endPoint: .bottom
                         )
@@ -321,7 +321,7 @@ private struct DrumCounter: View {
         }
         .padding(r * 0.008)
         .background(Color.black)
-        .overlay(Rectangle().stroke(Color(white: 0.4), lineWidth: max(1, r * 0.006)))
+        .overlay(Rectangle().stroke(Vintage.cream(0.4), lineWidth: max(1, r * 0.006)))
         .animation(.easeOut(duration: 0.12), value: characters)
     }
 }

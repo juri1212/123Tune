@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A small auxiliary instrument: black plate, chrome edge, cream lettering.
+/// A small auxiliary instrument: black plate, cream edge, cream lettering.
 struct MetricTile: View {
     let title: String
     let value: String
@@ -29,7 +29,7 @@ struct MetricTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
-        .chromePlate(RoundedRectangle(cornerRadius: 12))
+        .trimPlate(RoundedRectangle(cornerRadius: 12))
         .opacity(dimmed ? 0.45 : 1)
         .accessibilityElement(children: .combine)
     }

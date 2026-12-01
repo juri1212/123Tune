@@ -63,7 +63,7 @@ struct DashboardView: View {
                     .font(.title3)
                     .foregroundStyle(Vintage.ivory)
                     .frame(width: 44, height: 44)
-                    .chromePlate(Circle())
+                    .trimPlate(Circle())
             }
             .accessibilityLabel("Connection")
         }
@@ -90,7 +90,7 @@ struct DashboardView: View {
                 Label("Connect to your 123\\TUNE+", systemImage: "bolt.horizontal.circle")
                     .font(Vintage.font(.headline, size: 17))
             }
-            .buttonStyle(ChromeButtonStyle())
+            .buttonStyle(TrimButtonStyle())
         } else {
             Button {
                 model.resetPeak()

@@ -24,13 +24,13 @@ struct StatusBadge: View {
         .padding(.vertical, 8)
         .padding(.leading, 10)
         .padding(.trailing, 16)
-        .chromePlate(Capsule())
+        .trimPlate(Capsule())
         .accessibilityElement(children: .combine)
     }
 
     private var color: Color {
         switch status {
-        case .disconnected: Color(white: 0.6)
+        case .disconnected: Vintage.cream(0.4)
         case .connecting: Vintage.amber
         case .connected: isStale ? Vintage.amber : Vintage.lamp
         case .retrying: Vintage.ruby
