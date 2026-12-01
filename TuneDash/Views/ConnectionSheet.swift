@@ -7,6 +7,7 @@ struct ConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var maxRPM: Double
     @Binding var redline: Double
+    @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
     @AppStorage("simulator.port") private var port = 12300
@@ -35,12 +36,17 @@ struct ConnectionSheet: View {
                 simulatorSection
                 #endif
 
-                Section("Gauge") {
+                Section("Gauges") {
                     Stepper(value: $maxRPM, in: 4000...12000, step: 1000) {
                         LabeledContent("Scale", value: "\(Int(maxRPM)) rpm")
                     }
                     Stepper(value: $redline, in: 2000...maxRPM, step: 250) {
                         LabeledContent("Redline", value: "\(Int(redline)) rpm")
+                    }
+                    Picker("Temperature", selection: $temperatureUnit) {
+                        ForEach(TemperatureUnit.allCases) { unit in
+                            Text(unit.symbol).tag(unit)
+                        }
                     }
                 }
 

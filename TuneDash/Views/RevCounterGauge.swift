@@ -133,37 +133,12 @@ private struct Dial: View {
             let r = min(size.width, size.height) / 2
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
 
-            drawBezel(&context, c, r)
-            drawFace(&context, c, r)
+            InstrumentCase.drawBezel(&context, center: c, radius: r, faceRadius: Self.faceRadius)
+            InstrumentCase.drawFace(&context, center: c, radius: r, faceRadius: Self.faceRadius)
             drawScale(&context, c, r)
             drawDisc(&context, c, r)
             drawJewelLabel(&context, c, r)
         }
-    }
-
-    private func drawBezel(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
-        let outer = circle(c, r)
-        context.fill(outer, with: .conicGradient(Vintage.trimStops, center: c, angle: .degrees(-90)))
-        // Roll the edges over so the ring reads as a rounded, polished rim.
-        context.stroke(circle(c, r * 0.985), with: .color(.white.opacity(0.35)), lineWidth: r * 0.012)
-        context.stroke(circle(c, r * 0.995), with: .color(.black.opacity(0.6)), lineWidth: r * 0.01)
-        context.fill(circle(c, r * (Self.faceRadius + 0.018)), with: .color(Color(white: 0.02)))
-    }
-
-    private func drawFace(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
-        let face = circle(c, r * Self.faceRadius)
-        context.fill(face, with: .radialGradient(
-            Gradient(colors: [Vintage.faceLight, Vintage.faceDark]),
-            center: CGPoint(x: c.x, y: c.y - r * 0.1), startRadius: 0, endRadius: r * Self.faceRadius
-        ))
-        // Shadow cast by the bezel onto the face.
-        context.fill(face, with: .radialGradient(
-            Gradient(stops: [
-                .init(color: .clear, location: 0.86),
-                .init(color: .black.opacity(0.6), location: 1),
-            ]),
-            center: c, startRadius: 0, endRadius: r * Self.faceRadius
-        ))
     }
 
     private func drawScale(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
@@ -278,7 +253,7 @@ private struct Dial: View {
     }
 
     private func circle(_ c: CGPoint, _ radius: CGFloat) -> Path {
-        Path(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius))
+        InstrumentCase.circle(c, radius)
     }
 
     private func point(_ c: CGPoint, _ radius: CGFloat, _ radians: Double) -> CGPoint {
@@ -328,7 +303,7 @@ private struct DrumCounter: View {
 
 /// Needle pointing right (0°) from the centre of its frame. Lengths are fractions of the
 /// frame radius.
-private nonisolated struct NeedleShape: Shape {
+nonisolated struct NeedleShape: Shape {
     var tail: CGFloat
     var root: CGFloat
     var tip: CGFloat
