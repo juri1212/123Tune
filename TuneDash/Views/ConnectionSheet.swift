@@ -7,6 +7,7 @@ struct ConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var maxRPM: Double
     @Binding var redline: Double
+    @Binding var dialName: String
     #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
     @AppStorage("simulator.port") private var port = 12300
@@ -35,13 +36,24 @@ struct ConnectionSheet: View {
                 simulatorSection
                 #endif
 
-                Section("Gauge") {
+                Section {
                     Stepper(value: $maxRPM, in: 4000...12000, step: 1000) {
                         LabeledContent("Scale", value: "\(Int(maxRPM)) rpm")
                     }
                     Stepper(value: $redline, in: 2000...maxRPM, step: 250) {
                         LabeledContent("Redline", value: "\(Int(redline)) rpm")
                     }
+                    LabeledContent("Dial name") {
+                        TextField("Dial name", text: $dialName, prompt: Text("None"))
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                    }
+                } header: {
+                    Text("Gauge")
+                } footer: {
+                    Text("The dial name is printed on the centre of the rev counter, where the maker's name sits on a period instrument. Leave it empty for a plain dial.")
                 }
 
                 Section {
@@ -70,6 +82,11 @@ struct ConnectionSheet: View {
             }
             .onChange(of: maxRPM) {
                 redline = min(redline, maxRPM)
+            }
+            .onChange(of: dialName) {
+                if dialName.count > RevCounterGauge.dialNameLimit {
+                    dialName = String(dialName.prefix(RevCounterGauge.dialNameLimit))
+                }
             }
             .onAppear {
                 if BluetoothCentral.isSupported { model.bluetooth.startScan() }

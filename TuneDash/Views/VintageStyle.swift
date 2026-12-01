@@ -23,6 +23,48 @@ enum Vintage {
         .custom("Futura-Medium", size: size, relativeTo: style)
     }
 
+    /// Off-white of the rev counter's numerals, ticks and needle tip.
+    static let dialWhite = Color(red: 0.91, green: 0.90, blue: 0.85)
+    /// Silver-white centre disc of the rev counter.
+    static let discLight = Color(red: 0.94, green: 0.93, blue: 0.89)
+    static let discShade = Color(red: 0.84, green: 0.83, blue: 0.79)
+
+    /// Printing on the rev counter dial (RPM, ×100, SHIFT): Gill Sans, as on British
+    /// instruments of the period.
+    static func dialFont(_ size: CGFloat, light: Bool = false) -> Font {
+        .custom(light ? "GillSans" : "GillSans-SemiBold", fixedSize: size)
+    }
+
+    /// The maker's name on the centre disc: a serif squeezed to `makerCondensing` of its
+    /// width, like the narrow serif capitals of the Smiths mark.
+    static func makerFont(_ size: CGFloat) -> Font {
+        .custom("TimesNewRomanPSMT", fixedSize: size)
+    }
+
+    static let makerCondensing: CGFloat = 0.64
+
+    /// Polished chrome tone `t` of the way from a dark reflection (0) to a highlight (1).
+    static func chrome(_ t: Double) -> Color {
+        Color(red: 0.13 + 0.85 * t, green: 0.14 + 0.85 * t, blue: 0.16 + 0.83 * t)
+    }
+
+    /// Polished chrome for the rev counter bezel: hard bright and dark bands, as the room
+    /// reflects round a curved rim.
+    static let chromeStops = Gradient(stops: [
+        .init(color: chrome(0.92), location: 0.00),
+        .init(color: chrome(0.45), location: 0.05),
+        .init(color: chrome(1.00), location: 0.12),
+        .init(color: chrome(0.30), location: 0.21),
+        .init(color: chrome(0.70), location: 0.31),
+        .init(color: chrome(0.18), location: 0.43),
+        .init(color: chrome(0.85), location: 0.53),
+        .init(color: chrome(0.35), location: 0.62),
+        .init(color: chrome(0.95), location: 0.71),
+        .init(color: chrome(0.25), location: 0.81),
+        .init(color: chrome(0.80), location: 0.90),
+        .init(color: chrome(0.92), location: 1.00),
+    ])
+
     /// Cream tone `t` of the way from shadowed (0) to highlit (1).
     static func cream(_ t: Double) -> Color {
         Color(red: 0.66 + 0.34 * t, green: 0.62 + 0.36 * t, blue: 0.53 + 0.39 * t)
@@ -76,16 +118,17 @@ extension View {
     }
 }
 
-/// A round glass indicator jewel, lit or dark.
+/// A round glass indicator jewel, lit or dark, in a cream ring unless given another `rim`.
 struct Jewel: View {
     var color: Color
     var lit: Bool
+    var rim = AnyShapeStyle(Vintage.trim)
 
     var body: some View {
         GeometryReader { proxy in
             let d = min(proxy.size.width, proxy.size.height)
             ZStack {
-                Circle().fill(Vintage.trim)
+                Circle().fill(rim)
                 Circle()
                     .fill(RadialGradient(
                         colors: lit ? [.white, color, color.opacity(0.75)] : [color.opacity(0.45), color.opacity(0.18), .black],

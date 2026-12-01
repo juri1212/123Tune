@@ -73,7 +73,7 @@ Please try:
 2. Ignition on, engine off: do battery voltage, temperature and manifold pressure look right?
 3. Engine running: does the rev counter follow the engine smoothly, without lag or jumps? Compare idle and a few revs with the car's own tachometer if it has one. Do advance and coil current look plausible?
 4. Reconnect: switch the ignition off and on, walk out of range and back, and reopen the app after a while. Does it reconnect by itself?
-5. Gauge settings: set the scale and redline for your engine (Connection → Gauge). Do they stick after restarting the app?
+5. Gauge settings: set the scale and redline for your engine, and the dial name printed on the rev counter (Connection → Gauge). Do they stick after restarting the app?
 6. Landscape, and iPad if you have one.
 
 If something goes wrong, please send the debug log: Connection → Debug log → Share log. Tapping "Add marker" just before you start the engine helps us find the moment. The log contains no personal data, but read it before posting it publicly.
