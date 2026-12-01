@@ -22,7 +22,8 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     env:
-      # TestFlight needs a new build number for every upload; the version comes from the project.
+      # TestFlight needs a new build number for every upload. The version comes from
+      # the pushed tag, or from the project on a manual run (see "Read version from tag").
       BUILD_NUMBER: ${{ github.run_number }}
       ARCHIVE_PATH: ${{ github.workspace }}/build/TuneDash.xcarchive
       EXPORT_PATH: ${{ github.workspace }}/build/export
@@ -62,10 +63,30 @@ jobs:
       - name: Test TuneKit
         run: swift test --package-path TuneKit
 
+      # A pushed tag sets the version: v1.2.3 builds version 1.2.3. A manual run
+      # keeps MARKETING_VERSION from the project.
+      - name: Read version from tag
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          # App Store Connect accepts one to three period-separated integers.
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "::error::Tag '$TAG' isn't a version. Use v<major>[.<minor>[.<patch>]], such as v0.1.1."
+            exit 1
+          fi
+          echo "Version $version, from tag $TAG"
+          echo "MARKETING_VERSION=$version" >> "$GITHUB_ENV"
+
       # Unsigned on purpose: the export step below signs it for distribution, so
       # the runner needs no development certificate.
       - name: Archive
         run: |
+          version_override=()
+          if [[ -n "${MARKETING_VERSION:-}" ]]; then
+            version_override=(MARKETING_VERSION="$MARKETING_VERSION")
+          fi
           xcodebuild archive \
             -project TuneDash.xcodeproj \
             -scheme TuneDash \
@@ -73,7 +94,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$ARCHIVE_PATH" \
             CODE_SIGNING_ALLOWED=NO \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            ${version_override[@]+"${version_override[@]}"}
 
       - name: Check that the TCP link is compiled out
         run: ci/check-no-tcp-link.sh "$ARCHIVE_PATH/Products/Applications/TuneDash.app"
