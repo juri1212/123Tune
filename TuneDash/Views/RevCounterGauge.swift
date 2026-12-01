@@ -1,21 +1,29 @@
 import SwiftUI
 
-/// Classic British-style rev counter: cream bezel, charcoal face with cream
-/// numerals (×100 r/min), a cream centre disc with a hatched red sector, a drum counter
-/// for the exact rpm, a red tell-tale needle for the peak and a jewel that lights at the
-/// redline.
+/// Rev counter modelled on a 1950s Smiths chronometric instrument: polished chrome bezel,
+/// dished charcoal face with squared off-white numerals (×100 r/min), a silver-white centre
+/// disc carrying the maker's name and a ladder-hatched danger sector, and a chrome hub cap.
+/// A red tell-tale needle holds the peak and a jewel lights at the redline. With no data the
+/// needle drops back below zero onto its stop pin, like an instrument with the ignition off.
 struct RevCounterGauge: View {
     var rpm: Double
     var maxRPM: Double
     var redline: Double
     var peakRPM: Double
     var isLive: Bool
+    /// Printed where the maker's name goes; empty for a plain dial.
+    var dialName: String = Self.defaultDialName
+
+    static let defaultDialName = "TUNEDASH"
+    static let dialNameLimit = 20
 
     static let startAngle = 135.0
     static let sweep = 270.0
+    /// Where the needle lies on its stop pin, below zero.
+    static let restAngle = startAngle - 9
 
-    private var shownRPM: Double { isLive ? rpm : 0 }
     private var overRedline: Bool { isLive && rpm >= redline }
+    private var needleDegrees: Double { isLive ? degrees(rpm) : Self.restAngle }
     private var needleAnimation: Animation { .interpolatingSpring(stiffness: 170, damping: 18) }
 
     var body: some View {
@@ -23,13 +31,13 @@ struct RevCounterGauge: View {
             let size = min(proxy.size.width, proxy.size.height)
             let r = size / 2
             ZStack {
-                Dial(maxRPM: maxRPM, redline: redline)
-                DrumCounter(value: isLive ? Int(max(rpm, 0)) : nil, digits: maxRPM >= 10_000 ? 5 : 4, r: r)
-                    .offset(y: r * 0.19)
-                Jewel(color: Vintage.ruby, lit: overRedline)
-                    .frame(width: r * 0.14, height: r * 0.14)
-                    .offset(y: r * Dial.jewelY)
-                    .animation(.easeInOut(duration: 0.12), value: overRedline)
+                Dial(maxRPM: maxRPM, redline: redline, dialName: dialName)
+                Jewel(color: Vintage.ruby, lit: overRedline, rim: AnyShapeStyle(LinearGradient(
+                    colors: [Color(white: 0.2), Color(white: 0.02)], startPoint: .top, endPoint: .bottom
+                )))
+                .frame(width: r * Dial.jewelSize, height: r * Dial.jewelSize)
+                .offset(y: r * Dial.jewelY)
+                .animation(.easeInOut(duration: 0.12), value: overRedline)
                 if peakRPM > 0 { telltale(r) }
                 needle(r)
                 hub(r)
@@ -44,65 +52,70 @@ struct RevCounterGauge: View {
         .accessibilityValue(isLive ? "\(Int(rpm)) rpm" : "No data")
     }
 
-    private func fraction(_ value: Double) -> Double {
-        guard maxRPM > 0 else { return 0 }
-        return min(max(value / maxRPM, 0), 1)
-    }
-
-    private func angle(_ value: Double) -> Angle {
-        .degrees(Self.startAngle + Self.sweep * fraction(value))
+    private func degrees(_ value: Double) -> Double {
+        guard maxRPM > 0 else { return Self.startAngle }
+        return Self.startAngle + Self.sweep * min(max(value / maxRPM, 0), 1)
     }
 
     /// Thin red peak-hold needle that stays where the main needle last peaked.
     private func telltale(_ r: CGFloat) -> some View {
-        NeedleShape(tail: 0.05, root: 0.012, tip: 0.006, length: 0.8)
+        NeedleShape(tail: 0, root: 0.01, tip: 0.005, length: 0.7)
             .fill(Vintage.ruby.opacity(0.9))
             .frame(width: 2 * r, height: 2 * r)
-            .shadow(color: .black.opacity(0.5), radius: r * 0.01, x: r * 0.01, y: r * 0.015)
-            .rotationEffect(angle(peakRPM))
+            .shadow(color: .black.opacity(0.5), radius: r * 0.008, x: r * 0.006, y: r * 0.012)
+            .rotationEffect(.degrees(degrees(peakRPM)))
             .animation(.easeOut(duration: 0.25), value: peakRPM)
     }
 
-    /// Black-rooted needle with a cream pointer, as on the period instruments.
+    /// Straight black needle with an off-white pointer, reaching into the ticks.
     private func needle(_ r: CGFloat) -> some View {
-        NeedleShape(tail: 0.06, root: 0.026, tip: 0.013, length: 0.84)
+        NeedleShape(tail: 0, root: 0.018, tip: 0.0145, length: 0.745)
             .fill(LinearGradient(
                 stops: [
-                    .init(color: Vintage.ink, location: 0),
-                    .init(color: Vintage.ink, location: 0.71),
-                    .init(color: Vintage.ivory, location: 0.71),
-                    .init(color: Vintage.ivory, location: 1),
+                    .init(color: Color(white: 0.05), location: 0),
+                    .init(color: Color(white: 0.05), location: 0.727),
+                    .init(color: Vintage.dialWhite, location: 0.727),
+                    .init(color: Vintage.dialWhite, location: 1),
                 ],
                 startPoint: .leading, endPoint: .trailing
             ))
             .frame(width: 2 * r, height: 2 * r)
-            .shadow(color: .black.opacity(0.6), radius: r * 0.012, x: r * 0.012, y: r * 0.02)
-            .rotationEffect(angle(shownRPM))
-            .animation(needleAnimation, value: shownRPM)
+            .shadow(color: .black.opacity(0.65), radius: r * 0.01, x: r * 0.008, y: r * 0.016)
+            .rotationEffect(.degrees(needleDegrees))
+            .animation(needleAnimation, value: needleDegrees)
     }
 
-    /// Black collar under a cream domed cap.
+    /// Black boss under a polished chrome dome.
     private func hub(_ r: CGFloat) -> some View {
         ZStack {
             Circle()
-                .fill(RadialGradient(colors: [Color(white: 0.2), Color(white: 0.04)], center: .center, startRadius: 0, endRadius: r * 0.14))
-                .frame(width: r * 0.27, height: r * 0.27)
-            Circle()
-                .fill(AngularGradient(
-                    stops: [
-                        .init(color: Vintage.cream(1.00), location: 0.00),
-                        .init(color: Vintage.cream(0.45), location: 0.20),
-                        .init(color: Vintage.cream(0.80), location: 0.38),
-                        .init(color: Vintage.cream(0.30), location: 0.58),
-                        .init(color: Vintage.cream(0.90), location: 0.78),
-                        .init(color: Vintage.cream(1.00), location: 1.00),
-                    ],
-                    center: .center,
-                    angle: .degrees(-60)
+                .fill(RadialGradient(
+                    colors: [Color(white: 0.17), Color(white: 0.03)],
+                    center: UnitPoint(x: 0.4, y: 0.35), startRadius: 0, endRadius: r * 0.17
                 ))
-                .overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: max(1, r * 0.006)))
-                .frame(width: r * 0.21, height: r * 0.21)
-                .shadow(color: .black.opacity(0.55), radius: r * 0.02, x: r * 0.01, y: r * 0.02)
+                .frame(width: r * 0.32, height: r * 0.32)
+                .shadow(color: .black.opacity(0.55), radius: r * 0.018, x: r * 0.01, y: r * 0.018)
+            Circle()
+                .fill(RadialGradient(
+                    stops: [
+                        .init(color: Vintage.chrome(0.78), location: 0.00),
+                        .init(color: Vintage.chrome(0.55), location: 0.40),
+                        .init(color: Vintage.chrome(0.28), location: 0.82),
+                        .init(color: Vintage.chrome(0.45), location: 1.00),
+                    ],
+                    center: UnitPoint(x: 0.4, y: 0.36), startRadius: 0, endRadius: r * 0.15
+                ))
+                .overlay(
+                    // Soft window reflection low on the dome.
+                    Ellipse()
+                        .fill(RadialGradient(colors: [.white.opacity(0.6), .white.opacity(0)], center: .center, startRadius: 0, endRadius: r * 0.075))
+                        .frame(width: r * 0.17, height: r * 0.09)
+                        .rotationEffect(.degrees(-35))
+                        .offset(x: r * 0.03, y: r * 0.045)
+                )
+                .overlay(Circle().strokeBorder(Vintage.chrome(0.95).opacity(0.8), lineWidth: max(1, r * 0.006)))
+                .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: max(1, r * 0.004)))
+                .frame(width: r * 0.27, height: r * 0.27)
         }
     }
 
@@ -110,7 +123,7 @@ struct RevCounterGauge: View {
     private func glass(_ r: CGFloat) -> some View {
         Circle()
             .fill(LinearGradient(
-                colors: [.white.opacity(0.09), .white.opacity(0.02), .clear],
+                colors: [.white.opacity(0.08), .white.opacity(0.02), .clear],
                 startPoint: .topLeading, endPoint: .center
             ))
             .frame(width: 2 * r * Dial.faceRadius, height: 2 * r * Dial.faceRadius)
@@ -118,112 +131,194 @@ struct RevCounterGauge: View {
     }
 }
 
-/// Static instrument: bezel, face, ticks, numerals, centre disc and printing.
+/// Static instrument: bezel, face, ticks, numerals, stop pin, centre disc and printing.
 private struct Dial: View {
     let maxRPM: Double
     let redline: Double
+    let dialName: String
 
-    /// Radii as fractions of the gauge radius.
-    static let faceRadius: CGFloat = 0.9
-    static let discRadius: CGFloat = 0.42
-    static let jewelY: CGFloat = 0.72
+    /// Radii and offsets as fractions of the gauge radius.
+    static let bezelInner: CGFloat = 0.86
+    static let faceRadius: CGFloat = 0.795
+    static let discRadius: CGFloat = 0.415
+    static let tickOuter: CGFloat = 0.765
+    static let numeralRadius: CGFloat = 0.6
+    static let jewelY: CGFloat = 0.6
+    static let jewelSize: CGFloat = 0.11
 
     var body: some View {
         Canvas { context, size in
             let r = min(size.width, size.height) / 2
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
 
-            InstrumentCase.drawBezel(&context, center: c, radius: r, faceRadius: Self.faceRadius)
-            InstrumentCase.drawFace(&context, center: c, radius: r, faceRadius: Self.faceRadius)
+            // Wide chrome bezel over a deep flange, then the dished face of the Smiths original.
+            InstrumentCase.drawBezel(&context, center: c, radius: r, faceRadius: Self.faceRadius, bezelInner: Self.bezelInner)
+            drawFace(&context, c, r)
             drawScale(&context, c, r)
+            drawStopPin(&context, c, r)
             drawDisc(&context, c, r)
+            drawPrinting(&context, c, r)
             drawJewelLabel(&context, c, r)
         }
     }
 
+    private func drawFace(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
+        let f = Self.faceRadius
+        let face = circle(c, r * f)
+        // Dished face: shadowed round the raised disc, lightest across the numerals, then
+        // falling away into the rim.
+        context.fill(face, with: .radialGradient(
+            Gradient(stops: [
+                .init(color: faceTone(0.12), location: Self.discRadius / f),
+                .init(color: faceTone(0.22), location: 0.64),
+                .init(color: faceTone(0.27), location: 0.8),
+                .init(color: faceTone(0.22), location: 0.93),
+                .init(color: faceTone(0.07), location: 1),
+            ]),
+            center: c, startRadius: 0, endRadius: r * f
+        ))
+        // Light falling from the upper left.
+        context.fill(face, with: .linearGradient(
+            Gradient(colors: [.white.opacity(0.07), .clear, .black.opacity(0.2)]),
+            startPoint: CGPoint(x: c.x - r * f, y: c.y - r * f),
+            endPoint: CGPoint(x: c.x + r * f, y: c.y + r * f)
+        ))
+    }
+
+    /// Warm charcoal at brightness `w`.
+    private func faceTone(_ w: Double) -> Color {
+        Color(red: w * 1.04, green: w, blue: w * 0.93)
+    }
+
     private func drawScale(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
-        // Wider scales get smaller numerals so three-digit labels still fit.
-        let numeralSize = r * 0.15 * min(1, (8000 / max(maxRPM, 1)).squareRoot())
+        let marks = stride(from: 0.0, through: maxRPM, by: 500).map { $0 }
+        let labels = marks.filter { $0.truncatingRemainder(dividingBy: 1000) == 0 }.map { "\(Int($0 / 100))" }
 
-        for value in stride(from: 0.0, through: maxRPM, by: 500) {
+        // Near-square tick blocks just inside the rim.
+        for value in marks {
             let major = value.truncatingRemainder(dividingBy: 1000) == 0
-            let a = angle(value)
-
-            // Short rectangular bar ticks near the rim.
-            let length = r * (major ? 0.075 : 0.055)
-            let width = r * (major ? 0.032 : 0.026)
-            var bar = context
-            bar.translateBy(x: c.x, y: c.y)
-            bar.rotate(by: a)
-            let outer = r * 0.85
-            bar.fill(
-                Path(roundedRect: CGRect(x: outer - length, y: -width / 2, width: length, height: width), cornerRadius: width * 0.2),
-                with: .color(Vintage.ivory.opacity(major ? 0.95 : 0.85))
+            let length = r * (major ? 0.042 : 0.034)
+            let width = r * 0.03
+            var tick = context
+            tick.translateBy(x: c.x, y: c.y)
+            tick.rotate(by: angle(value))
+            tick.fill(
+                Path(roundedRect: CGRect(x: r * Self.tickOuter - length, y: -width / 2, width: length, height: width), cornerRadius: width * 0.15),
+                with: .color(Vintage.dialWhite)
             )
-
-            if major {
-                let numeral = Text("\(Int(value / 100))")
-                    .font(Vintage.font(numeralSize))
-                    .foregroundStyle(Vintage.ivory)
-                context.draw(numeral, at: point(c, r * 0.645, a.radians))
-            }
         }
+
+        // Upright squared numerals, shrunk on wide scales so neighbours never touch.
+        let spacing = Self.numeralRadius * CGFloat(RevCounterGauge.sweep * .pi / 180) / CGFloat(max(labels.count - 1, 1))
+        let widest = labels.map { SquareNumerals.width(of: $0, height: 1) }.max() ?? 1
+        let height = r * min(0.135, 0.8 * spacing / widest)
+        var numerals = Path()
+        for (index, label) in labels.enumerated() {
+            numerals.addPath(SquareNumerals.path(label, height: height, center: point(c, r * Self.numeralRadius, angle(Double(index) * 1000).radians)))
+        }
+        context.stroke(numerals, with: .color(Vintage.dialWhite), style: SquareNumerals.style(height: height))
+    }
+
+    /// Chrome pin the needle rests against below zero.
+    private func drawStopPin(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
+        let radius = r * 0.7
+        let pin = r * 0.02
+        // Sits against the side of the resting needle (half-width ≈ 0.0145 r there).
+        let theta = RevCounterGauge.restAngle * .pi / 180 - Double((r * 0.0145 + pin) / radius)
+        let p = point(c, radius, theta)
+        let head = circle(p, pin)
+        context.fill(circle(CGPoint(x: p.x + pin * 0.3, y: p.y + pin * 0.5), pin), with: .color(.black.opacity(0.5)))
+        context.fill(head, with: .radialGradient(
+            Gradient(colors: [Vintage.chrome(1), Vintage.chrome(0.55), Vintage.chrome(0.3)]),
+            center: CGPoint(x: p.x - pin * 0.35, y: p.y - pin * 0.35), startRadius: 0, endRadius: pin * 1.4
+        ))
     }
 
     private func drawDisc(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
         let disc = circle(c, r * Self.discRadius)
         context.drawLayer { layer in
-            layer.addFilter(.shadow(color: .black.opacity(0.7), radius: r * 0.03))
-            layer.fill(disc, with: .conicGradient(Vintage.discStops, center: c, angle: .degrees(-90)))
+            layer.addFilter(.shadow(color: .black.opacity(0.75), radius: r * 0.035))
+            layer.fill(disc, with: .radialGradient(
+                Gradient(colors: [Vintage.discLight, Vintage.discShade]),
+                center: CGPoint(x: c.x - r * 0.1, y: c.y - r * 0.14), startRadius: 0, endRadius: r * 0.55
+            ))
         }
-        context.fill(disc, with: .radialGradient(
-            Gradient(colors: [.white.opacity(0.18), .clear]),
-            center: CGPoint(x: c.x - r * 0.12, y: c.y - r * 0.15), startRadius: 0, endRadius: r * 0.4
-        ))
-        context.stroke(disc, with: .color(.black.opacity(0.35)), lineWidth: max(1, r * 0.006))
+        context.stroke(disc, with: .color(.black.opacity(0.3)), lineWidth: max(1, r * 0.005))
 
-        // Hatched danger sector from the redline to the end of the scale.
+        // Ladder-hatched danger sector from the redline to the end of the scale.
         if redline < maxRPM {
-            let inner = r * 0.25
-            let outer = r * 0.385
+            let inner = r * 0.175
+            let outer = r * 0.335
+            let from = angle(redline)
+            let to = angle(maxRPM)
             var sector = Path()
-            sector.addArc(center: c, radius: outer, startAngle: angle(redline), endAngle: angle(maxRPM), clockwise: false)
-            sector.addArc(center: c, radius: inner, startAngle: angle(maxRPM), endAngle: angle(redline), clockwise: true)
+            sector.addArc(center: c, radius: outer, startAngle: from, endAngle: to, clockwise: false)
+            sector.addArc(center: c, radius: inner, startAngle: to, endAngle: from, clockwise: true)
             sector.closeSubpath()
 
-            var hatch = context
-            hatch.clip(to: sector)
-            let spacing = r * 0.024
-            var lines = Path()
-            var x = -outer * 2
-            while x < outer * 2 {
-                lines.move(to: CGPoint(x: c.x + x, y: c.y - outer))
-                lines.addLine(to: CGPoint(x: c.x + x + outer * 2, y: c.y + outer))
-                x += spacing
+            let rungs = 10
+            var ladder = Path()
+            for step in 1..<rungs {
+                let radius = inner + (outer - inner) * CGFloat(step) / CGFloat(rungs)
+                ladder.move(to: point(c, radius, from.radians))
+                ladder.addArc(center: c, radius: radius, startAngle: from, endAngle: to, clockwise: false)
             }
-            hatch.stroke(lines, with: .color(Vintage.ink), lineWidth: max(0.75, r * 0.006))
-            context.stroke(sector, with: .color(Vintage.ink), lineWidth: max(1, r * 0.01))
+            let ink = Color(white: 0.12)
+            // Round joins: the move lands a hair off the arc start, and a miter there spikes.
+            context.stroke(ladder, with: .color(ink), style: StrokeStyle(lineWidth: max(0.6, r * 0.0055), lineJoin: .round))
+            context.stroke(sector, with: .color(ink), style: StrokeStyle(lineWidth: max(0.8, r * 0.007), lineJoin: .round))
+        }
+
+        // Two slotted screws holding the disc.
+        for theta in [-10.0, 170.0] {
+            let p = point(c, r * 0.205, theta * .pi / 180)
+            let head = r * 0.017
+            context.fill(circle(p, head), with: .radialGradient(
+                Gradient(colors: [Vintage.chrome(0.95), Vintage.chrome(0.5)]),
+                center: CGPoint(x: p.x - head * 0.3, y: p.y - head * 0.3), startRadius: 0, endRadius: head * 1.3
+            ))
+            context.stroke(circle(p, head), with: .color(.black.opacity(0.35)), lineWidth: max(0.5, r * 0.003))
+            var slot = Path()
+            let slant = (theta + 60) * .pi / 180
+            slot.move(to: point(p, head * 0.85, slant))
+            slot.addLine(to: point(p, head * 0.85, slant + .pi))
+            context.stroke(slot, with: .color(.black.opacity(0.6)), lineWidth: max(0.5, r * 0.004))
+        }
+    }
+
+    private func drawPrinting(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
+        let ink = Color(white: 0.1)
+
+        // The maker's name under the top of the disc, in condensed serif capitals.
+        let name = dialName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty {
+            let lettering = context.resolve(
+                Text(verbatim: name)
+                    .font(Vintage.makerFont(r * 0.064))
+                    .tracking(r * 0.004)
+                    .foregroundStyle(ink)
+            )
+            let natural = lettering.measure(in: CGSize(width: CGFloat.infinity, height: r)).width * Vintage.makerCondensing
+            // Long names shrink to stay inside the disc.
+            let fit = min(1, r * 0.24 / max(natural, 1))
+            var maker = context
+            maker.translateBy(x: c.x, y: c.y - r * (0.355 + 0.02 * (1 - fit)))
+            maker.scaleBy(x: Vintage.makerCondensing * fit, y: fit)
+            maker.draw(lettering, at: .zero)
         }
 
         context.draw(
-            Text("TUNEDASH")
-                .font(.system(size: r * 0.05, weight: .medium, design: .serif))
-                .tracking(r * 0.008)
-                .foregroundStyle(Vintage.ink.opacity(0.85)),
-            at: CGPoint(x: c.x, y: c.y - r * 0.27)
+            Text(verbatim: "RPM")
+                .font(Vintage.dialFont(r * 0.106))
+                .tracking(r * 0.014)
+                .foregroundStyle(ink),
+            at: CGPoint(x: c.x + r * 0.007, y: c.y + r * 0.296)
         )
         context.draw(
-            Text("RPM")
-                .font(Vintage.font(r * 0.085))
-                .tracking(r * 0.01)
-                .foregroundStyle(Vintage.ink),
-            at: CGPoint(x: c.x, y: c.y + r * 0.3)
-        )
-        context.draw(
-            Text("X100")
-                .font(Vintage.font(r * 0.042))
+            Text(verbatim: "X100")
+                .font(Vintage.dialFont(r * 0.058, light: true))
                 .tracking(r * 0.004)
-                .foregroundStyle(Vintage.ink.opacity(0.85)),
+                .foregroundStyle(ink),
             at: CGPoint(x: c.x, y: c.y + r * 0.37)
         )
     }
@@ -231,10 +326,10 @@ private struct Dial: View {
     /// "SHIFT" printed in an arc over the warning jewel.
     private func drawJewelLabel(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
         let center = CGPoint(x: c.x, y: c.y + r * Self.jewelY)
-        let radius = r * 0.105
+        let radius = r * 0.08
         let tracking = r * 0.006
         let letters = "SHIFT".map {
-            context.resolve(Text(String($0)).font(Vintage.font(r * 0.04)).foregroundStyle(Vintage.ivory.opacity(0.9)))
+            context.resolve(Text(String($0)).font(Vintage.dialFont(r * 0.042)).foregroundStyle(Vintage.dialWhite.opacity(0.95)))
         }
         let widths = letters.map { $0.measure(in: CGSize(width: r, height: r)).width + tracking }
         var arc = -widths.reduce(0, +) / 2
@@ -261,43 +356,80 @@ private struct Dial: View {
     }
 }
 
-/// Odometer-style drum counter showing the exact rpm; the last drum is light, like a
-/// tenths wheel. Shows dashes when there is no data.
-private struct DrumCounter: View {
-    let value: Int?
-    let digits: Int
-    let r: CGFloat
+/// The squared numerals painted on 1950s Smiths dials: straight strokes, rounded outer
+/// corners and square ends. No system font has them, so they are drawn as stroke paths.
+private enum SquareNumerals {
+    /// Proportions as fractions of the numeral height.
+    static let stroke: CGFloat = 0.19
+    static let glyphWidth: CGFloat = 0.62
+    static let gap: CGFloat = 0.1
 
-    private var characters: [String] {
-        guard let value else { return Array(repeating: "–", count: digits) }
-        let clamped = min(value, Int(pow(10, Double(digits))) - 1)
-        return String(format: "%0\(digits)d", clamped).map(String.init)
+    private struct Line {
+        var points: [CGPoint]
+        var closed = false
     }
 
-    var body: some View {
-        HStack(spacing: r * 0.008) {
-            ForEach(Array(characters.enumerated()), id: \.offset) { index, character in
-                let last = index == digits - 1
-                Text(character)
-                    .font(Vintage.font(r * 0.075))
-                    .foregroundStyle(last ? Vintage.ink : Vintage.ivory)
-                    .contentTransition(.numericText())
-                    .frame(width: r * 0.066, height: r * 0.095)
-                    .background(
-                        LinearGradient(
-                            colors: last
-                                ? [Vintage.cream(0.3), Vintage.ivory, Vintage.cream(0.3)]
-                                : [Color(white: 0.0), Color(white: 0.16), Color(white: 0.0)],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                    )
-                    .clipped()
+    static func style(height: CGFloat) -> StrokeStyle {
+        StrokeStyle(lineWidth: stroke * height, lineCap: .butt, lineJoin: .round)
+    }
+
+    static func width(of text: String, height: CGFloat) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        return (text.reduce(0) { $0 + advance($1) } + gap * CGFloat(text.count - 1)) * height
+    }
+
+    /// Centre lines of the strokes for `text` centred on `center`; stroke with `style(height:)`.
+    static func path(_ text: String, height h: CGFloat, center: CGPoint) -> Path {
+        var path = Path()
+        var x = center.x - width(of: text, height: h) / 2
+        let y = center.y - h / 2
+        for character in text {
+            for line in glyph(character) {
+                guard let first = line.points.first else { continue }
+                path.move(to: CGPoint(x: x + first.x * h, y: y + first.y * h))
+                for p in line.points.dropFirst() {
+                    path.addLine(to: CGPoint(x: x + p.x * h, y: y + p.y * h))
+                }
+                if line.closed { path.closeSubpath() }
             }
+            x += (advance(character) + gap) * h
         }
-        .padding(r * 0.008)
-        .background(Color.black)
-        .overlay(Rectangle().stroke(Vintage.cream(0.4), lineWidth: max(1, r * 0.006)))
-        .animation(.easeOut(duration: 0.12), value: characters)
+        return path
+    }
+
+    private static func advance(_ character: Character) -> CGFloat {
+        character == "1" ? stroke : glyphWidth
+    }
+
+    /// Strokes in a box `glyphWidth` wide and 1 high. Open ends that should meet the box
+    /// edge run to it, since the caps are square.
+    private static func glyph(_ character: Character) -> [Line] {
+        let w = glyphWidth
+        let l = stroke / 2, r = w - stroke / 2
+        let t = stroke / 2, b = 1 - stroke / 2, m: CGFloat = 0.5
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        switch character {
+        case "0": return [Line(points: [p(l, t), p(r, t), p(r, b), p(l, b)], closed: true)]
+        case "1": return [Line(points: [p(l, 0), p(l, 1)])]
+        case "2": return [Line(points: [p(l, 0.3), p(l, t), p(r, t), p(r, 0.42), p(l, 0.64), p(l, b), p(w, b)])]
+        case "3": return [
+            Line(points: [p(0, t), p(r, t), p(r, b), p(0, b)]),
+            Line(points: [p(0.2, m), p(r, m)]),
+        ]
+        case "4": return [
+            Line(points: [p(l, 0), p(l, 0.66), p(w, 0.66)]),
+            Line(points: [p(0.425, 0.3), p(0.425, 1)]),
+        ]
+        case "5": return [Line(points: [p(w, t), p(l, t), p(l, m), p(r, m), p(r, b), p(l, b), p(l, 0.7)])]
+        case "6": return [Line(points: [p(w, t), p(l, t), p(l, b), p(r, b), p(r, m), p(l, m)])]
+        case "7": return [Line(points: [p(l, 0.3), p(l, t), p(r, t), p(r, 1)])]
+        case "8": return [
+            Line(points: [p(l, t), p(r, t), p(r, b), p(l, b)], closed: true),
+            Line(points: [p(l, m), p(r, m)]),
+        ]
+        case "9": return [Line(points: [p(r, m), p(l, m), p(l, t), p(r, t), p(r, b), p(0, b)])]
+        default: return []
+        }
     }
 }
 
@@ -323,19 +455,25 @@ nonisolated struct NeedleShape: Shape {
 }
 
 #Preview("Cruising") {
-    RevCounterGauge(rpm: 3250, maxRPM: 6000, redline: 5000, peakRPM: 4400, isLive: true)
+    RevCounterGauge(rpm: 3250, maxRPM: 6000, redline: 5500, peakRPM: 4400, isLive: true)
         .padding()
         .background(Color.black)
 }
 
 #Preview("Over redline") {
-    RevCounterGauge(rpm: 5300, maxRPM: 6000, redline: 5000, peakRPM: 5450, isLive: true)
+    RevCounterGauge(rpm: 5600, maxRPM: 6000, redline: 5500, peakRPM: 5700, isLive: true)
         .padding()
         .background(Color.black)
 }
 
 #Preview("8000 scale, no data") {
     RevCounterGauge(rpm: 0, maxRPM: 8000, redline: 5500, peakRPM: 0, isLive: false)
+        .padding()
+        .background(Color.black)
+}
+
+#Preview("12000 scale, long name") {
+    RevCounterGauge(rpm: 7400, maxRPM: 12000, redline: 9500, peakRPM: 8200, isLive: true, dialName: "VINTAGE MOTOR WORKS")
         .padding()
         .background(Color.black)
 }

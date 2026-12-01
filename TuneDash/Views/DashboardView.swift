@@ -5,6 +5,7 @@ struct DashboardView: View {
     @Environment(DashboardModel.self) private var model
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
+    @AppStorage("gauge.dialName") private var dialName = RevCounterGauge.defaultDialName
     @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @State private var showingConnection = false
 
@@ -19,7 +20,7 @@ struct DashboardView: View {
                             header
                             Spacer(minLength: 0)
                             instruments
-                            peakButton
+                            gaugeFooter
                         }
                         .frame(maxWidth: 380)
                     }
@@ -28,7 +29,7 @@ struct DashboardView: View {
                         header
                         Spacer(minLength: 0)
                         gauge
-                        peakButton
+                        gaugeFooter
                         Spacer(minLength: 0)
                         instruments
                     }
@@ -38,7 +39,7 @@ struct DashboardView: View {
         }
         .background(background)
         .sheet(isPresented: $showingConnection) {
-            ConnectionSheet(maxRPM: $maxRPM, redline: $redline)
+            ConnectionSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
         }
         .task { model.start() }
         .onChange(of: model.status) {
@@ -76,14 +77,16 @@ struct DashboardView: View {
             maxRPM: maxRPM,
             redline: redline,
             peakRPM: model.peakRPM,
-            isLive: !model.isStale
+            isLive: !model.isStale,
+            dialName: dialName
         )
         .frame(maxWidth: 520)
         .onTapGesture { model.resetPeak() }
     }
 
+    /// Connect button until a 123\TUNE+ is chosen, then the exact rpm and the peak.
     @ViewBuilder
-    private var peakButton: some View {
+    private var gaugeFooter: some View {
         if model.target == nil {
             Button {
                 showingConnection = true
@@ -93,17 +96,33 @@ struct DashboardView: View {
             }
             .buttonStyle(TrimButtonStyle())
         } else {
-            Button {
-                model.resetPeak()
-            } label: {
-                Label("Peak \(Int(model.peakRPM).formatted(.number.grouping(.never))) rpm", systemImage: "arrow.counterclockwise")
-                    .font(Vintage.font(.footnote, size: 13))
-                    .foregroundStyle(Vintage.ivory.opacity(0.6))
-            }
-            .buttonStyle(.plain)
-            .opacity(model.peakRPM > 0 ? 1 : 0)
-            .accessibilityHint("Resets the peak marker")
+            Text(currentRPM)
+                .font(Vintage.font(.headline, size: 17))
+                .monospacedDigit()
+                .foregroundStyle(Vintage.ivory.opacity(model.isStale ? 0.4 : 0.85))
+                .contentTransition(.numericText())
+                .animation(.easeOut(duration: 0.12), value: currentRPM)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    Button {
+                        model.resetPeak()
+                    } label: {
+                        Label("Peak \(Int(model.peakRPM).formatted(.number.grouping(.never)))", systemImage: "arrow.counterclockwise")
+                            .font(Vintage.font(.footnote, size: 13))
+                            .foregroundStyle(Vintage.ivory.opacity(0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(model.peakRPM > 0 ? 1 : 0)
+                    .accessibilityHidden(model.peakRPM == 0)
+                    .accessibilityLabel("Peak \(Int(model.peakRPM)) rpm")
+                    .accessibilityHint("Resets the peak marker")
+                }
         }
+    }
+
+    private var currentRPM: String {
+        guard !model.isStale, let rpm = model.live.rpm else { return "— rpm" }
+        return "\(Int(max(rpm, 0)).formatted(.number.grouping(.never))) rpm"
     }
 
     /// Small gauges for the readings that matter on the road. The ignition also sends
