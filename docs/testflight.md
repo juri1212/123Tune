@@ -24,7 +24,7 @@ Order of steps:
 **Beta App Description**
 
 ```text
-TuneDash is a rev counter for classic cars with a 123\TUNE+ Bluetooth ignition. It connects to the ignition over Bluetooth and shows engine speed on a large analog gauge, with live readouts for ignition advance, manifold pressure, temperature, battery voltage, coil current and tuning mode.
+TuneDash is a rev counter for classic cars with a 123\TUNE+ Bluetooth ignition. It connects to the ignition over Bluetooth and shows engine speed on a large analog gauge, with small gauges for temperature (°C or °F), battery voltage and ignition advance.
 
 TuneDash only reads data. It never changes the ignition's curves or settings.
 
@@ -70,10 +70,10 @@ You need a 123\TUNE+ ignition and the car nearby. Best done with a helper, or pa
 
 Please try:
 1. Connect: tap the antenna button, allow Bluetooth, pick your 123\TUNE+. Does it find it, and how long does connecting take?
-2. Ignition on, engine off: do battery voltage, temperature and manifold pressure look right?
-3. Engine running: does the rev counter follow the engine smoothly, without lag or jumps? Compare idle and a few revs with the car's own tachometer if it has one. Do advance and coil current look plausible?
+2. Ignition on, engine off: do the battery and temperature gauges look right?
+3. Engine running: does the rev counter follow the engine smoothly, without lag or jumps? Compare idle and a few revs with the car's own tachometer if it has one. Does the advance gauge look plausible?
 4. Reconnect: switch the ignition off and on, walk out of range and back, and reopen the app after a while. Does it reconnect by itself?
-5. Gauge settings: set the scale and redline for your engine, and the dial name printed on the rev counter (Connection → Gauge). Do they stick after restarting the app?
+5. Gauge settings: set the scale and redline for your engine, the dial name printed on the rev counter, and °C or °F (Connection → Gauges). Do they stick after restarting the app?
 6. Landscape, and iPad if you have one.
 
 If something goes wrong, please send the debug log: Connection → Debug log → Share log. Tapping "Add marker" just before you start the engine helps us find the moment. The log contains no personal data, but read it before posting it publicly.

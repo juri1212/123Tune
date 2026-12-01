@@ -12,7 +12,7 @@ TuneDash collects no personal data. It has no account, no analytics, no ads and 
 
 **Bluetooth.** TuneDash uses Bluetooth only to find your 123\TUNE+ and read its live data: engine speed, ignition advance, manifold pressure, temperature, battery voltage, coil current and tuning mode. That data is shown on screen and isn't stored, except as described under *Debug log*. The app only reads; it never changes the ignition's settings.
 
-**Settings on your device.** The app saves a few settings on your iPhone so they're still there next time: the gauge scale, redline and dial name, whether *Log every packet* is on, and the last ignition you connected to (the Bluetooth identifier that iOS gives it and its name, `123\TUNE+`). These never leave the device.
+**Settings on your device.** The app saves a few settings on your iPhone so they're still there next time: the gauge scale, redline, dial name and temperature unit (°C or °F), whether *Log every packet* is on, and the last ignition you connected to (the Bluetooth identifier that iOS gives it and its name, `123\TUNE+`). These never leave the device.
 
 **Debug log.** To help find connection problems, the app keeps a log file on your iPhone. It contains the app and iOS version, the iPhone model (such as `iPhone16,1`), the time zone's UTC offset, Bluetooth events, signal strength and identifiers of nearby Bluetooth devices seen while searching, and the data received from the ignition. It doesn't contain the names of other people's Bluetooth devices, and it doesn't contain your location. The log stays on your iPhone, is limited to about 8 MB and is deleted with the app. You can clear it at any time under *Connection → Debug log → Clear log*.
 

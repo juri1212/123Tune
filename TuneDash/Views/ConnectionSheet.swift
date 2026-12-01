@@ -8,6 +8,7 @@ struct ConnectionSheet: View {
     @Binding var maxRPM: Double
     @Binding var redline: Double
     @Binding var dialName: String
+    @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
     @AppStorage("simulator.port") private var port = 12300
@@ -50,8 +51,13 @@ struct ConnectionSheet: View {
                             .autocorrectionDisabled()
                             .submitLabel(.done)
                     }
+                    Picker("Temperature", selection: $temperatureUnit) {
+                        ForEach(TemperatureUnit.allCases) { unit in
+                            Text(unit.symbol).tag(unit)
+                        }
+                    }
                 } header: {
-                    Text("Gauge")
+                    Text("Gauges")
                 } footer: {
                     Text("The dial name is printed on the centre of the rev counter, where the maker's name sits on a period instrument. Leave it empty for a plain dial.")
                 }

@@ -97,6 +97,38 @@ enum Vintage {
     ])
 }
 
+/// Drawing shared by the round instruments: the cream bezel and the charcoal face inside it.
+enum InstrumentCase {
+    /// Polished cream ring from `r` in to just outside the face, with a black gap at its inner edge.
+    static func drawBezel(_ context: inout GraphicsContext, center c: CGPoint, radius r: CGFloat, faceRadius: CGFloat) {
+        context.fill(circle(c, r), with: .conicGradient(Vintage.trimStops, center: c, angle: .degrees(-90)))
+        // Roll the edges over so the ring reads as a rounded, polished rim.
+        context.stroke(circle(c, r * 0.985), with: .color(.white.opacity(0.35)), lineWidth: r * 0.012)
+        context.stroke(circle(c, r * 0.995), with: .color(.black.opacity(0.6)), lineWidth: r * 0.01)
+        context.fill(circle(c, r * (faceRadius + 0.018)), with: .color(Color(white: 0.02)))
+    }
+
+    /// Charcoal face, lighter towards the top, with the bezel's shadow round its edge.
+    static func drawFace(_ context: inout GraphicsContext, center c: CGPoint, radius r: CGFloat, faceRadius: CGFloat) {
+        let face = circle(c, r * faceRadius)
+        context.fill(face, with: .radialGradient(
+            Gradient(colors: [Vintage.faceLight, Vintage.faceDark]),
+            center: CGPoint(x: c.x, y: c.y - r * 0.1), startRadius: 0, endRadius: r * faceRadius
+        ))
+        context.fill(face, with: .radialGradient(
+            Gradient(stops: [
+                .init(color: .clear, location: 0.86),
+                .init(color: .black.opacity(0.6), location: 1),
+            ]),
+            center: c, startRadius: 0, endRadius: r * faceRadius
+        ))
+    }
+
+    static func circle(_ c: CGPoint, _ radius: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius))
+    }
+}
+
 /// A black instrument plate with a thin cream edge, for tiles and badges.
 struct TrimPlate<S: InsettableShape>: ViewModifier {
     let shape: S

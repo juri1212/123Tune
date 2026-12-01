@@ -151,6 +151,8 @@ private struct Dial: View {
             let r = min(size.width, size.height) / 2
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
 
+            // Chrome bezel and dished face of the Smiths original; the small gauges share
+            // the plainer InstrumentCase.
             drawBezel(&context, c, r)
             drawFace(&context, c, r)
             drawScale(&context, c, r)
@@ -371,7 +373,7 @@ private struct Dial: View {
     }
 
     private func circle(_ c: CGPoint, _ radius: CGFloat) -> Path {
-        Path(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius))
+        InstrumentCase.circle(c, radius)
     }
 
     private func point(_ c: CGPoint, _ radius: CGFloat, _ radians: Double) -> CGPoint {
@@ -458,7 +460,7 @@ private enum SquareNumerals {
 
 /// Needle pointing right (0°) from the centre of its frame. Lengths are fractions of the
 /// frame radius.
-private nonisolated struct NeedleShape: Shape {
+nonisolated struct NeedleShape: Shape {
     var tail: CGFloat
     var root: CGFloat
     var tip: CGFloat
