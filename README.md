@@ -11,6 +11,7 @@ An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulato
 │   ├── Sources/TuneSim        `tune-sim`, the macOS simulator
 │   └── Tests/                 protocol tests against frames captured from a real unit
 ├── ci/                        TestFlight export options, release-build check
+├── docs/testflight.md         texts for external TestFlight testing
 ├── .github/workflows/         TestFlight upload
 └── 123Tune-plus-Simulator/    upstream reverse-engineering repo (iafilius), kept for reference
 ```
@@ -79,6 +80,8 @@ One-time setup:
 
    With `APP_STORE_PROFILE` set, the workflow signs manually and doesn't let Xcode change anything in your developer account. The certificate and the profile expire after a year (the run log shows the profile's date); then make new ones and update these three secrets.
 
+For external testers (Test Information, Beta App Review notes, App Privacy answers and the *What to Test* text), see [docs/testflight.md](docs/testflight.md).
+
 The archive is built unsigned and signed during export, so the runner needs no development certificate. The app declares `ITSAppUsesNonExemptEncryption = NO` (it uses no encryption beyond what iOS provides), so builds don't wait on the export-compliance question in TestFlight.
 
 ## Debug log
@@ -109,6 +112,10 @@ Lines also go to the unified log (subsystem = bundle ID), so Console.app shows t
 The dashboard is read-only. It sends only `\r` and the `v@` version request, never tuning or curve commands. The upstream author also reports an authentication weakness in the 123\TUNE+ itself (see its README).
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## Privacy
+
+TuneDash collects no data and has no network access in Release builds. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
 
 ## Credits
 
