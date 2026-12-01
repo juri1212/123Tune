@@ -97,15 +97,37 @@ enum Vintage {
     ])
 }
 
-/// Drawing shared by the round instruments: the cream bezel and the charcoal face inside it.
+/// Drawing shared by the round instruments: the chrome bezel and the charcoal face inside it.
 enum InstrumentCase {
-    /// Polished cream ring from `r` in to just outside the face, with a black gap at its inner edge.
-    static func drawBezel(_ context: inout GraphicsContext, center c: CGPoint, radius r: CGFloat, faceRadius: CGFloat) {
-        context.fill(circle(c, r), with: .conicGradient(Vintage.trimStops, center: c, angle: .degrees(-90)))
-        // Roll the edges over so the ring reads as a rounded, polished rim.
-        context.stroke(circle(c, r * 0.985), with: .color(.white.opacity(0.35)), lineWidth: r * 0.012)
-        context.stroke(circle(c, r * 0.995), with: .color(.black.opacity(0.6)), lineWidth: r * 0.01)
-        context.fill(circle(c, r * (faceRadius + 0.018)), with: .color(Color(white: 0.02)))
+    /// Polished chrome ring from `r` in to `bezelInner`, then a black flange down to the
+    /// face. Both radii are fractions of `r`; the flange defaults to a thin one.
+    static func drawBezel(
+        _ context: inout GraphicsContext, center c: CGPoint, radius r: CGFloat,
+        faceRadius: CGFloat, bezelInner: CGFloat? = nil
+    ) {
+        let inner = bezelInner ?? faceRadius + 0.03
+        let ring = 1 - inner
+        let outer = circle(c, r)
+        context.fill(outer, with: .conicGradient(Vintage.chromeStops, center: c, angle: .degrees(-90)))
+        // Rolled profile: dark where the rim turns away at both edges, a soft bright crown.
+        context.fill(outer, with: .radialGradient(
+            Gradient(stops: [
+                .init(color: .black.opacity(0.55), location: inner),
+                .init(color: .clear, location: inner + 0.25 * ring),
+                .init(color: .white.opacity(0.22), location: inner + 0.57 * ring),
+                .init(color: .clear, location: inner + 0.82 * ring),
+                .init(color: .black.opacity(0.6), location: 1),
+            ]),
+            center: c, startRadius: 0, endRadius: r
+        ))
+        context.stroke(circle(c, r * 0.997), with: .color(.black.opacity(0.6)), lineWidth: max(1, r * 0.006))
+
+        // Black inner flange between the bezel and the dial.
+        context.fill(circle(c, r * inner), with: .radialGradient(
+            Gradient(colors: [Color(white: 0.02), Color(white: 0.09)]),
+            center: c, startRadius: r * faceRadius, endRadius: r * inner
+        ))
+        context.stroke(circle(c, r * (inner - 0.004)), with: .color(.white.opacity(0.12)), lineWidth: max(0.5, r * 0.004))
     }
 
     /// Charcoal face, lighter towards the top, with the bezel's shadow round its edge.

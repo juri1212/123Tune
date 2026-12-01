@@ -151,9 +151,8 @@ private struct Dial: View {
             let r = min(size.width, size.height) / 2
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
 
-            // Chrome bezel and dished face of the Smiths original; the small gauges share
-            // the plainer InstrumentCase.
-            drawBezel(&context, c, r)
+            // Wide chrome bezel over a deep flange, then the dished face of the Smiths original.
+            InstrumentCase.drawBezel(&context, center: c, radius: r, faceRadius: Self.faceRadius, bezelInner: Self.bezelInner)
             drawFace(&context, c, r)
             drawScale(&context, c, r)
             drawStopPin(&context, c, r)
@@ -161,30 +160,6 @@ private struct Dial: View {
             drawPrinting(&context, c, r)
             drawJewelLabel(&context, c, r)
         }
-    }
-
-    private func drawBezel(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
-        let outer = circle(c, r)
-        context.fill(outer, with: .conicGradient(Vintage.chromeStops, center: c, angle: .degrees(-90)))
-        // Rolled profile: dark where the rim turns away at both edges, a soft bright crown.
-        context.fill(outer, with: .radialGradient(
-            Gradient(stops: [
-                .init(color: .black.opacity(0.55), location: Self.bezelInner),
-                .init(color: .clear, location: Self.bezelInner + 0.035),
-                .init(color: .white.opacity(0.22), location: 0.94),
-                .init(color: .clear, location: 0.975),
-                .init(color: .black.opacity(0.6), location: 1),
-            ]),
-            center: c, startRadius: 0, endRadius: r
-        ))
-        context.stroke(circle(c, r * 0.997), with: .color(.black.opacity(0.6)), lineWidth: max(1, r * 0.006))
-
-        // Black inner flange between the bezel and the dial.
-        context.fill(circle(c, r * Self.bezelInner), with: .radialGradient(
-            Gradient(colors: [Color(white: 0.02), Color(white: 0.09)]),
-            center: c, startRadius: r * Self.faceRadius, endRadius: r * Self.bezelInner
-        ))
-        context.stroke(circle(c, r * (Self.bezelInner - 0.004)), with: .color(.white.opacity(0.12)), lineWidth: max(0.5, r * 0.004))
     }
 
     private func drawFace(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
