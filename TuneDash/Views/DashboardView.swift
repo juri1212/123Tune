@@ -5,6 +5,7 @@ struct DashboardView: View {
     @Environment(DashboardModel.self) private var model
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
+    @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @State private var showingConnection = false
 
     var body: some View {
@@ -17,7 +18,7 @@ struct DashboardView: View {
                         VStack(spacing: 16) {
                             header
                             Spacer(minLength: 0)
-                            tiles(columns: 2)
+                            instruments
                             peakButton
                         }
                         .frame(maxWidth: 380)
@@ -29,7 +30,7 @@ struct DashboardView: View {
                         gauge
                         peakButton
                         Spacer(minLength: 0)
-                        tiles(columns: 3)
+                        instruments
                     }
                 }
             }
@@ -105,27 +106,18 @@ struct DashboardView: View {
         }
     }
 
-    private func tiles(columns: Int) -> some View {
+    /// Small gauges for the readings that matter on the road. The ignition also sends
+    /// manifold pressure, coil current and tuning mode; those only go to the debug log.
+    private var instruments: some View {
         let live = model.live
-        let dimmed = model.isStale
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
-            MetricTile(title: "Advance", value: format(live.advance, "%.1f"), unit: "°", dimmed: dimmed)
-            MetricTile(title: "Manifold", value: format(live.manifoldPressure, "%.0f"), unit: "kPa", dimmed: dimmed)
-            MetricTile(title: "Temp", value: format(live.temperature, "%.0f"), unit: "°C", dimmed: dimmed)
-            MetricTile(title: "Battery", value: format(live.voltage, "%.1f"), unit: "V", dimmed: dimmed)
-            MetricTile(title: "Coil", value: format(live.coilCurrent, "%.1f"), unit: "A", dimmed: dimmed)
-            MetricTile(
-                title: "Tuning",
-                value: live.tuningMode.map { $0 ? "On" : "Off" } ?? "—",
-                unit: "",
-                tint: live.tuningMode == true ? Vintage.amber : Vintage.ivory,
-                dimmed: dimmed
-            )
+        // Without fresh data the needles drop to their stops, like the rev counter.
+        func reading(_ value: Double?) -> Double? { model.isStale ? nil : value }
+        return HStack(spacing: 12) {
+            SmallGauge.temperature(celsius: reading(live.temperature), unit: temperatureUnit)
+            SmallGauge.battery(volts: reading(live.voltage))
+            SmallGauge.advance(degrees: reading(live.advance))
         }
-    }
-
-    private func format(_ value: Double?, _ format: String) -> String {
-        value.map { String(format: format, $0) } ?? "—"
+        .frame(maxWidth: 480)
     }
 
     private var background: some View {
