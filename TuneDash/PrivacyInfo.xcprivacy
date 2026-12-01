@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- TuneDash doesn't track and collects no data. See PRIVACY.md. -->
+	<!-- TuneDash doesn't track and collects no data. Navigation sends searches and
+	     the location to Apple Maps (MapKit) only to answer each request; the developer
+	     never receives them. See PRIVACY.md. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>

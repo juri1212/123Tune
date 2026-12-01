@@ -196,6 +196,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TuneDash connects to your 123TUNE+ ignition over Bluetooth to show live engine data.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TuneDash uses your location while a route is active, to show the next turn on the dashboard.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "TuneDash connects to the 123TUNE+ simulator running on your Mac.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -235,6 +236,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TuneDash connects to your 123TUNE+ ignition over Bluetooth to show live engine data.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TuneDash uses your location while a route is active, to show the next turn on the dashboard.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

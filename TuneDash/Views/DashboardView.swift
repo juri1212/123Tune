@@ -3,9 +3,11 @@ import TuneProtocol
 
 struct DashboardView: View {
     @Environment(DashboardModel.self) private var model
+    @Environment(NavigationModel.self) private var navigation
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
     @State private var showingConnection = false
+    @State private var showingNavigation = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -16,8 +18,10 @@ struct DashboardView: View {
                         gauge
                         VStack(spacing: 16) {
                             header
+                            if navigation.isActive { nextTurn(compact: true) }
                             Spacer(minLength: 0)
-                            tiles(columns: 2)
+                            // Three across leaves room for the next turn.
+                            tiles(columns: navigation.isActive ? 3 : 2)
                             peakButton
                         }
                         .frame(maxWidth: 380)
@@ -25,6 +29,7 @@ struct DashboardView: View {
                 } else {
                     VStack(spacing: 16) {
                         header
+                        if navigation.isActive { nextTurn(compact: false) }
                         Spacer(minLength: 0)
                         gauge
                         peakButton
@@ -39,11 +44,18 @@ struct DashboardView: View {
         .sheet(isPresented: $showingConnection) {
             ConnectionSheet(maxRPM: $maxRPM, redline: $redline)
         }
-        .task { model.start() }
-        .onChange(of: model.status) {
-            // Keep the screen on while it works as a dash display.
-            UIApplication.shared.isIdleTimerDisabled = model.status == .connected
+        .sheet(isPresented: $showingNavigation) {
+            NavigationSheet()
         }
+        .task { model.start() }
+        .onChange(of: keepsScreenOn) {
+            UIApplication.shared.isIdleTimerDisabled = keepsScreenOn
+        }
+    }
+
+    /// Keep the screen on while it works as a dash display.
+    private var keepsScreenOn: Bool {
+        model.status == .connected || navigation.isUnderway
     }
 
     private var header: some View {
@@ -57,6 +69,15 @@ struct DashboardView: View {
             )
             Spacer(minLength: 0)
             Button {
+                showingNavigation = true
+            } label: {
+                Image(systemName: "arrow.triangle.turn.up.right.diamond")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+                    .background(Color.white.opacity(0.08), in: .circle)
+            }
+            .accessibilityLabel("Navigation")
+            Button {
                 showingConnection = true
             } label: {
                 Image(systemName: "antenna.radiowaves.left.and.right")
@@ -67,6 +88,19 @@ struct DashboardView: View {
             }
             .accessibilityLabel("Connection")
         }
+    }
+
+    private func nextTurn(compact: Bool) -> some View {
+        NextTurnBanner(
+            phase: navigation.phase,
+            guidance: navigation.guidance,
+            destinationName: navigation.destinationName,
+            compact: compact,
+            onClose: { navigation.stop() }
+        )
+        .onTapGesture { showingNavigation = true }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens navigation")
     }
 
     private var gauge: some View {
@@ -140,5 +174,16 @@ struct DashboardView: View {
 #Preview {
     DashboardView()
         .environment(DashboardModel())
+        .environment(NavigationModel())
         .preferredColorScheme(.dark)
 }
+
+#if DEBUG
+#Preview("Navigating") {
+    DashboardView()
+        .environment(DashboardModel())
+        .environment(NavigationModel.preview(.guiding, guidance: .sample))
+        .preferredColorScheme(.dark)
+        .tint(.orange)
+}
+#endif
