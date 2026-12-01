@@ -61,8 +61,9 @@ struct DashboardView: View {
             } label: {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .font(.title3)
+                    .foregroundStyle(Vintage.ivory)
                     .frame(width: 44, height: 44)
-                    .background(Color.white.opacity(0.08), in: .circle)
+                    .trimPlate(Circle())
             }
             .accessibilityLabel("Connection")
         }
@@ -87,17 +88,16 @@ struct DashboardView: View {
                 showingConnection = true
             } label: {
                 Label("Connect to your 123\\TUNE+", systemImage: "bolt.horizontal.circle")
-                    .font(.headline)
-                    .padding(.horizontal, 8)
+                    .font(Vintage.font(.headline, size: 17))
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(TrimButtonStyle())
         } else {
             Button {
                 model.resetPeak()
             } label: {
                 Label("Peak \(Int(model.peakRPM).formatted(.number.grouping(.never))) rpm", systemImage: "arrow.counterclockwise")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(Vintage.font(.footnote, size: 13))
+                    .foregroundStyle(Vintage.ivory.opacity(0.6))
             }
             .buttonStyle(.plain)
             .opacity(model.peakRPM > 0 ? 1 : 0)
@@ -109,17 +109,16 @@ struct DashboardView: View {
         let live = model.live
         let dimmed = model.isStale
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
-            MetricTile(title: "Advance", systemImage: "dial.medium", value: format(live.advance, "%.1f"), unit: "°", dimmed: dimmed)
-            MetricTile(title: "Manifold", systemImage: "gauge.with.dots.needle.33percent", value: format(live.manifoldPressure, "%.0f"), unit: "kPa", dimmed: dimmed)
-            MetricTile(title: "Temp", systemImage: "thermometer.medium", value: format(live.temperature, "%.0f"), unit: "°C", dimmed: dimmed)
-            MetricTile(title: "Battery", systemImage: "minus.plus.batteryblock", value: format(live.voltage, "%.1f"), unit: "V", dimmed: dimmed)
-            MetricTile(title: "Coil", systemImage: "bolt", value: format(live.coilCurrent, "%.1f"), unit: "A", dimmed: dimmed)
+            MetricTile(title: "Advance", value: format(live.advance, "%.1f"), unit: "°", dimmed: dimmed)
+            MetricTile(title: "Manifold", value: format(live.manifoldPressure, "%.0f"), unit: "kPa", dimmed: dimmed)
+            MetricTile(title: "Temp", value: format(live.temperature, "%.0f"), unit: "°C", dimmed: dimmed)
+            MetricTile(title: "Battery", value: format(live.voltage, "%.1f"), unit: "V", dimmed: dimmed)
+            MetricTile(title: "Coil", value: format(live.coilCurrent, "%.1f"), unit: "A", dimmed: dimmed)
             MetricTile(
                 title: "Tuning",
-                systemImage: "slider.horizontal.3",
                 value: live.tuningMode.map { $0 ? "On" : "Off" } ?? "—",
                 unit: "",
-                tint: live.tuningMode == true ? .orange : .white,
+                tint: live.tuningMode == true ? Vintage.amber : Vintage.ivory,
                 dimmed: dimmed
             )
         }

@@ -10,7 +10,7 @@ struct TuneDashApp: App {
             DashboardView()
                 .environment(model)
                 .preferredColorScheme(.dark)
-                .tint(.orange)
+                .tint(Vintage.ivory)
         }
         .onChange(of: scenePhase) {
             // iOS pauses Bluetooth callbacks in the background, so note when that happens.
