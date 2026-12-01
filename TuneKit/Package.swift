@@ -15,10 +15,12 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "TuneProtocol", targets: ["TuneProtocol"]),
+        .library(name: "TuneTrack", targets: ["TuneTrack"]),
         .executable(name: "tune-sim", targets: ["TuneSim"]),
     ],
     targets: [
         .target(name: "TuneProtocol"),
+        .target(name: "TuneTrack", dependencies: ["TuneProtocol"]),
         .executableTarget(
             name: "TuneSim",
             dependencies: ["TuneProtocol"],
@@ -37,5 +39,6 @@ let package = Package(
             ]
         ),
         .testTarget(name: "TuneProtocolTests", dependencies: ["TuneProtocol"]),
+        .testTarget(name: "TuneTrackTests", dependencies: ["TuneTrack"]),
     ]
 )

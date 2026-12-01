@@ -7,6 +7,8 @@ struct ConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var maxRPM: Double
     @Binding var redline: Double
+    @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
+    @Environment(\.openURL) private var openURL
     #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
     @AppStorage("simulator.port") private var port = 12300
@@ -44,6 +46,8 @@ struct ConnectionSheet: View {
                     }
                 }
 
+                gpsSection
+
                 Section {
                     NavigationLink {
                         DebugLogView()
@@ -77,6 +81,53 @@ struct ConnectionSheet: View {
             .onDisappear {
                 model.bluetooth.stopScan()
             }
+        }
+    }
+
+    private var gpsSection: some View {
+        Section {
+            Picker("Speed unit", selection: $speedUnit) {
+                ForEach(SpeedUnit.allCases) { unit in
+                    Text(unit.symbol).tag(unit)
+                }
+            }
+            switch model.location.access {
+            case .notDetermined:
+                Button("Allow location access") {
+                    model.location.requestAccess()
+                }
+            case .denied, .approximate:
+                HStack {
+                    Label(
+                        model.location.access == .denied ? "Location access is off" : "Precise location is off",
+                        systemImage: "location.slash"
+                    )
+                    Spacer()
+                    Button("Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            case .allowed:
+                EmptyView()
+            }
+            NavigationLink {
+                RecordingsView()
+            } label: {
+                LabeledContent {
+                    if model.recorder.isRecording {
+                        Text("Recording").foregroundStyle(.red)
+                    } else if !model.recorder.recordings.isEmpty {
+                        Text("\(model.recorder.recordings.count)")
+                    }
+                } label: {
+                    Label("Recordings", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                }
+            }
+        } header: {
+            Text("Speed and recordings")
+        } footer: {
+            Text("The speed comes from the iPhone's GPS. Record on the dashboard saves the drive as a GPX file: the track, the speed and the ignition's readings. Your location stays on this device.")
         }
     }
 

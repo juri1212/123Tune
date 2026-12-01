@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Xcode generates the rest from the INFOPLIST_KEY_ build settings. This key has no build setting. -->
+	<!-- Shows the recorded GPX files in the Files app, under On My iPhone › TuneDash. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+</dict>
+</plist>
