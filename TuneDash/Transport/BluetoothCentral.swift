@@ -23,11 +23,9 @@ final class BluetoothCentral: NSObject {
         #endif
     }
 
-    static let serviceUUID = CBUUID(string: TuneBLE.serviceUUID)
-    static let infoUUID = CBUUID(string: TuneBLE.infoCharacteristicUUID)
-    static let modeUUID = CBUUID(string: TuneBLE.modeCharacteristicUUID)
-    static let rxUUID = CBUUID(string: TuneBLE.rxCharacteristicUUID)
-    static let txUUID = CBUUID(string: TuneBLE.txCharacteristicUUID)
+    /// Units with a BlueRadios module advertise this, so a scan can match on it.
+    /// The Nordic UART service is too common to count as a match on its own.
+    static let brspServiceUUID = CBUUID(string: SerialProfile.brsp.serviceUUID)
 
     private(set) var state: CBManagerState = .unknown
     private(set) var devices: [DiscoveredDevice] = []
@@ -145,12 +143,15 @@ extension BluetoothCentral: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
-        let looksLikeTune = services.contains(Self.serviceUUID) || (name?.uppercased().contains("TUNE") ?? false)
-        logAdvertisement(peripheral, advertisementData, rssi: rssi, name: name, services: services, matches: looksLikeTune)
+        let maker = (advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data).flatMap { TuneManufacturerData($0) }
+        let looksLikeTune = services.contains(Self.brspServiceUUID)
+            || maker?.isTune == true
+            || (name?.uppercased().contains("TUNE") ?? false)
+        logAdvertisement(peripheral, advertisementData, rssi: rssi, name: name, services: services, maker: maker, matches: looksLikeTune)
         guard looksLikeTune else { return }
 
         peripherals[peripheral.identifier] = peripheral
-        let device = DiscoveredDevice(id: peripheral.identifier, name: name ?? TuneBLE.advertisedName, rssi: rssi.intValue)
+        let device = DiscoveredDevice(id: peripheral.identifier, name: name ?? maker?.productName ?? TuneBLE.advertisedName, rssi: rssi.intValue)
         if let index = devices.firstIndex(where: { $0.id == device.id }) {
             // Ignore small RSSI jitter so the list doesn't redraw constantly.
             if abs(devices[index].rssi - device.rssi) >= 4 || devices[index].name != device.name {
@@ -188,7 +189,7 @@ extension BluetoothCentral: CBCentralManagerDelegate {
     /// this log, so for those it only says whether there was a name.
     private func logAdvertisement(
         _ peripheral: CBPeripheral, _ advertisement: [String: Any], rssi: NSNumber,
-        name: String?, services: [CBUUID], matches: Bool
+        name: String?, services: [CBUUID], maker: TuneManufacturerData?, matches: Bool
     ) {
         let id = peripheral.identifier
         let logged = seenInScan[id]
@@ -207,6 +208,9 @@ extension BluetoothCentral: CBCentralManagerDelegate {
         if let data = advertisement[CBAdvertisementDataManufacturerDataKey] as? Data {
             parts.append("manufacturer \(DebugLog.hex(data))")
         }
+        if matches, let maker {
+            parts.append("\(maker.productName) with a \(maker.module.name) module (\(maker.module.profile.name))")
+        }
         if let connectable = advertisement[CBAdvertisementDataIsConnectable] as? NSNumber {
             parts.append(connectable.boolValue ? "connectable" : "not connectable")
         }
@@ -217,7 +221,38 @@ extension BluetoothCentral: CBCentralManagerDelegate {
     }
 }
 
-/// One connection to a 123\TUNE+ over the BRSP serial profile.
+/// A `SerialProfile` with CoreBluetooth UUIDs.
+private struct SerialPort {
+    let profile: SerialProfile
+    let service: CBUUID
+    let rx: CBUUID
+    let tx: CBUUID
+    let mode: CBUUID?
+    let info: CBUUID?
+
+    init(_ profile: SerialProfile) {
+        self.profile = profile
+        service = CBUUID(string: profile.serviceUUID)
+        rx = CBUUID(string: profile.rxCharacteristicUUID)
+        tx = CBUUID(string: profile.txCharacteristicUUID)
+        mode = profile.modeCharacteristicUUID.map { CBUUID(string: $0) }
+        info = profile.infoCharacteristicUUID.map { CBUUID(string: $0) }
+    }
+
+    static let all = SerialProfile.all.map { SerialPort($0) }
+
+    /// "rx", "tx", "mode" or "info", or nil for other characteristics.
+    func role(of uuid: CBUUID) -> String? {
+        if uuid == rx { return "rx" }
+        if uuid == tx { return "tx" }
+        if uuid == mode { return "mode" }
+        if uuid == info { return "info" }
+        return nil
+    }
+}
+
+/// One connection to a 123\TUNE+ over its serial port: BRSP on units with a
+/// BlueRadios module, Nordic UART on units with a Raytac module.
 final class BLELink: NSObject, TuneLink {
     var onEvent: ((LinkEvent) -> Void)?
 
@@ -226,10 +261,12 @@ final class BLELink: NSObject, TuneLink {
     private(set) var peripheral: CBPeripheral?
 
     private unowned let central: BluetoothCentral
+    /// The serial port found on the device.
+    private var port: SerialPort?
     private var rx: CBCharacteristic?
     private var finished = false
     private var connectedAt: Date?
-    /// Set while the link lists a device that lacks BRSP, before it gives up.
+    /// Set while the link lists a device that has no known serial port, before it gives up.
     private var survey: Survey?
 
     private struct Survey {
@@ -279,7 +316,7 @@ final class BLELink: NSObject, TuneLink {
 
     fileprivate func didConnect() {
         connectedAt = .now
-        // Discover every service, not just BRSP, so the log shows the real layout.
+        // Discover every service, not just the serial port, so the log shows the real layout.
         peripheral?.discoverServices(nil)
     }
 
@@ -393,14 +430,20 @@ extension BLELink: CBPeripheralDelegate {
         let services = peripheral.services ?? []
         let list = services.map { Self.describe($0.uuid) }.joined(separator: ", ")
         central.log("Services: \(list.isEmpty ? "none" : list)")
-        guard let service = services.first(where: { $0.uuid == BluetoothCentral.serviceUUID }) else {
-            central.log("The BRSP service \(TuneBLE.serviceUUID) is missing")
+        let match = SerialPort.all.lazy.compactMap { port in
+            services.first { $0.uuid == port.service }.map { (port, $0) }
+        }.first
+        guard let (port, service) = match else {
+            let names = SerialPort.all.map { "\($0.profile.name) \($0.profile.serviceUUID)" }
+            central.log("No serial port service. Looked for \(names.joined(separator: " and "))")
             startSurvey(
                 of: services, on: peripheral,
                 failingWith: error?.localizedDescription ?? "This device doesn't offer the 123\\TUNE+ service"
             )
             return
         }
+        self.port = port
+        central.log("Using the \(port.profile.name) service")
         peripheral.discoverCharacteristics(nil, for: service)
     }
 
@@ -410,35 +453,38 @@ extension BLELink: CBPeripheralDelegate {
             return
         }
         if let error { central.log("Characteristic discovery error: \(DebugLog.describe(error))") }
+        guard let port, service.uuid == port.service else { return }
         let characteristics = service.characteristics ?? []
         for characteristic in characteristics {
-            central.log("Characteristic \(characteristic.uuid.uuidString) \(Self.role(of: characteristic)) [\(characteristic.properties.logNames)]")
+            central.log("Characteristic \(characteristic.uuid.uuidString) \(role(of: characteristic)) [\(characteristic.properties.logNames)]")
         }
         let maxWrite = peripheral.maximumWriteValueLength(for: .withoutResponse)
         central.log("Max write without response: \(maxWrite) bytes")
 
-        rx = characteristics.first { $0.uuid == BluetoothCentral.rxUUID }
+        rx = characteristics.first { $0.uuid == port.rx }
         if rx == nil { central.log("rx characteristic missing: the app can't send requests") }
-        guard let tx = characteristics.first(where: { $0.uuid == BluetoothCentral.txUUID }) else {
+        guard let tx = characteristics.first(where: { $0.uuid == port.tx }) else {
             fail(error?.localizedDescription ?? "Data characteristic not found", logging: "tx characteristic missing")
             return
         }
-        if let info = characteristics.first(where: { $0.uuid == BluetoothCentral.infoUUID }), info.properties.contains(.read) {
+        if let info = characteristics.first(where: { $0.uuid == port.info }), info.properties.contains(.read) {
             peripheral.readValue(for: info)
         }
-        // Put BRSP into data mode, then listen for the stream.
-        if let mode = characteristics.first(where: { $0.uuid == BluetoothCentral.modeUUID }) {
-            central.log("Writing data mode 0x01 to the mode characteristic")
-            peripheral.writeValue(Data([TuneBLE.dataMode]), for: mode, type: .withResponse)
-        } else {
-            central.log("Mode characteristic missing, not switching to data mode")
+        // BRSP needs data mode before the stream flows. Nordic UART has no mode.
+        if let modeUUID = port.mode {
+            if let mode = characteristics.first(where: { $0.uuid == modeUUID }) {
+                central.log("Writing data mode 0x01 to the mode characteristic")
+                peripheral.writeValue(Data([TuneBLE.dataMode]), for: mode, type: .withResponse)
+            } else {
+                central.log("Mode characteristic missing, not switching to data mode")
+            }
         }
         central.log("Subscribing to tx notifications")
         peripheral.setNotifyValue(true, for: tx)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        let role = Self.role(of: characteristic)
+        let role = self.role(of: characteristic)
         if let error {
             central.log("Write to \(role) failed: \(DebugLog.describe(error))")
         } else {
@@ -447,7 +493,7 @@ extension BLELink: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard characteristic.uuid == BluetoothCentral.txUUID else { return }
+        guard characteristic.uuid == port?.tx else { return }
         if let error {
             fail(error.localizedDescription, logging: "Subscribing to tx failed: \(DebugLog.describe(error))")
         } else if characteristic.isNotifying {
@@ -460,9 +506,9 @@ extension BLELink: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         defer { surveyProgressed() }
-        let isTx = characteristic.uuid == BluetoothCentral.txUUID
+        let isTx = characteristic.uuid == port?.tx
         if let error {
-            central.log("Value update error on \(Self.role(of: characteristic)): \(DebugLog.describe(error))")
+            central.log("Value update error on \(role(of: characteristic)): \(DebugLog.describe(error))")
             return
         }
         guard let value = characteristic.value else { return }
@@ -470,7 +516,7 @@ extension BLELink: CBPeripheralDelegate {
             // DashboardModel logs the stream itself.
             onEvent?(.bytes([UInt8](value)))
         } else {
-            central.log("Read \(Self.role(of: characteristic)): \(DebugLog.dump([UInt8](value)))")
+            central.log("Read \(role(of: characteristic)): \(DebugLog.dump([UInt8](value)))")
         }
     }
 
@@ -488,14 +534,8 @@ extension BLELink: CBPeripheralDelegate {
         }
     }
 
-    private static func role(of characteristic: CBCharacteristic) -> String {
-        switch characteristic.uuid {
-        case BluetoothCentral.infoUUID: "info"
-        case BluetoothCentral.modeUUID: "mode"
-        case BluetoothCentral.rxUUID: "rx"
-        case BluetoothCentral.txUUID: "tx"
-        default: describe(characteristic.uuid)
-        }
+    private func role(of characteristic: CBCharacteristic) -> String {
+        port?.role(of: characteristic.uuid) ?? Self.describe(characteristic.uuid)
     }
 }
 
