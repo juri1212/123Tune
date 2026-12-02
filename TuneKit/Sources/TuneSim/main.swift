@@ -12,13 +12,16 @@ struct Options {
     var profile = EngineModel.Profile.drive
     var ble = true
     var tcp = true
+    var serialPort = SerialProfile.brsp
 
     static let usage = """
-    usage: tune-sim [--profile drive|sweep|idle|<rpm>] [--hz <rate>] [--port <tcp port>] [--no-ble] [--no-tcp]
+    usage: tune-sim [--profile drive|sweep|idle|<rpm>] [--hz <rate>] [--port <tcp port>] [--raytac] [--no-ble] [--no-tcp]
 
       --profile   engine behavior (default: drive)
       --hz        live-data bursts per second (default: 10; the upstream simulator uses 1)
       --port      TCP port for the iOS Simulator (default: 12300)
+      --raytac    offer the Nordic UART service of units with a Raytac module,
+                  instead of BRSP (BlueRadios module)
       --no-ble    don't advertise over Bluetooth
       --no-tcp    don't listen on TCP
 
@@ -46,6 +49,7 @@ struct Options {
             case "--profile":
                 guard let profile = EngineModel.Profile(argument: value(arg)) else { fail("unknown profile") }
                 options.profile = profile
+            case "--raytac": options.serialPort = .nordicUART
             case "--no-ble": options.ble = false
             case "--no-tcp": options.tcp = false
             case "-h", "--help":
@@ -121,7 +125,7 @@ final class Simulator {
         }
 
         if options.ble {
-            let peripheral = BLEPeripheral()
+            let peripheral = BLEPeripheral(profile: options.serialPort)
             peripheral.onLog = { [console] in console.log($0) }
             peripheral.onReceive = { [weak self, weak peripheral] bytes in
                 self?.received(bytes, via: "BLE") { reply in peripheral?.send([reply]) }

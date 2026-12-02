@@ -32,15 +32,20 @@ Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simu
 | `--profile drive\|sweep\|idle\|<rpm>` | engine behavior (default `drive`: four gears, cruise, coast, idle, a rev-limiter hit at 4650 rpm) |
 | `--hz <n>` | data bursts per second (default 10; the upstream simulator uses 1) |
 | `--port <n>` | TCP port (default 12300) |
+| `--raytac` | offer the Nordic UART service of units with a Raytac module instead of BRSP |
 | `--no-ble` / `--no-tcp` | turn off one transport |
 
 While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-` (tuning mode), or `q`, then press return.
 
 ## On a real iPhone
 
-The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as the real unit. Run the app on an iPhone, tap the antenna button and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
+The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as a real unit (BRSP, or Nordic UART with `--raytac`). Run the app on an iPhone, tap the antenna button and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
 
 To run on a device under your own Apple account, set your team under *Signing & Capabilities* and change the bundle ID (`com.be4th.TuneDash`).
+
+### Two Bluetooth modules
+
+A 123\TUNE+ has one of two Bluetooth modules, and each offers its own serial port. Units with a BlueRadios module offer BRSP, which iafilius reverse engineered. Units with a Raytac module offer the Nordic UART service instead. The official 123\Tune+ app (8.2.5 for Android) supports both. It tells them apart by the company ID in the advertised manufacturer data and sends the same bytes over either. TuneDash uses whichever of the two services the unit offers. It also lists a device whose manufacturer data names a 123\TUNE+, even if its name doesn't say so.
 
 ## Debug and Release builds
 
@@ -90,7 +95,7 @@ The app keeps a debug log, including in TestFlight builds. To see or share it, o
 
 The log records:
 
-- **Bluetooth**: state and permission, the devices seen while scanning (RSSI, services, manufacturer data, and the name only for devices that look like a 123\TUNE+), connect attempts, the services and characteristics the unit offers, the data-mode write, the notification subscription, and every disconnect with its error code. If a device lacks the 123\TUNE+ (BRSP) service, the app lists every service's characteristics, descriptions and Device Information strings once per app session before it gives up. It only reads; serial number and system ID are left out.
+- **Bluetooth**: state and permission, the devices seen while scanning (RSSI, services, manufacturer data, and the name only for devices that look like a 123\TUNE+), the Bluetooth module named in the manufacturer data, connect attempts, the services and characteristics the unit offers, which serial port it uses, the data-mode write, the notification subscription, and every disconnect with its error code. If a device has neither serial port service (BRSP or Nordic UART), the app lists every service's characteristics, descriptions and Device Information strings once per app session before it gives up. It only reads; serial number and system ID are left out.
 - **Data stream**: requests sent, the first 200 received packets of each connection in hex and ASCII, the first frame on each channel, the version report, and then a summary every 10 seconds. Turn on **Log every packet** to log the whole stream.
 - **App**: launch, foreground and background changes, retries.
 
@@ -102,7 +107,7 @@ Lines also go to the unified log (subsystem = bundle ID), so Console.app shows t
 
 `123Tune-plus-Simulator` needs Linux with bluez 5.50, or an ESP32 board on the 2019 Arduino core. Neither runs on a Mac, and the iOS Simulator can't reach Bluetooth anyway. `tune-sim` is a Swift port of its protocol and device behavior:
 
-- **GATT**: BRSP service `DA2B84F1-…`. `rx` `BF03260C-…` takes writes, `tx` `18CDA784-…` sends notifications, and the `mode` characteristic takes `0x01` for data mode.
+- **GATT**: BRSP service `DA2B84F1-…`. `rx` `BF03260C-…` takes writes, `tx` `18CDA784-…` sends notifications, and the `mode` characteristic takes `0x01` for data mode. With `--raytac`, the Nordic UART service `6E400001-…` instead: `rx` `6E400002-…`, `tx` `6E400003-…`, no mode.
 - **Live frames**: 5 bytes each, `[channel, hexHi, hexLo, checksum, ' ']`. Channels are `0` rpm (×50), `1` advance (×0.2°), `2` MAP kPa, `3` temperature (−30 °C), `4` tuning mode, `5` coil current, `A` voltage and `B` status. The checksum is `id + 0x10 + (hi − '0') + (lo − '0')`.
 - **Commands**: `\r` (echo), `v@\r` (version, voltage, temperature, pressure) and the tuning keys `t`/`a`/`r`. Curve read/write (`10@\r` …) is not ported yet.
 - **Advance**: computed from the upstream simulator's default RPM and MAP curves, plus the tuning offset.

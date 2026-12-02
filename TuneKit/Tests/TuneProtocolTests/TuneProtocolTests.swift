@@ -100,3 +100,36 @@ struct StreamDecoderTests {
         #expect(encoded == captured)
     }
 }
+
+/// Layout from the official app's parser: company ID (little-endian), a byte
+/// it skips, the device type, then the serial number. Values are made up.
+struct ManufacturerDataTests {
+    @Test(arguments: [
+        ([0x85, 0x00, 0x00, 0x01, 0x12, 0x34], TuneManufacturerData.Module.blueRadios),
+        ([0x8A, 0x06, 0x00, 0x05, 0x12, 0x34], .raytac),
+        ([0x1A, 0x09, 0x00, 0x05, 0x12, 0x34], .raytac), // Albertronic's own company ID
+    ] as [([UInt8], TuneManufacturerData.Module)])
+    func tunePlus(bytes: [UInt8], module: TuneManufacturerData.Module) throws {
+        let data = try #require(TuneManufacturerData(bytes))
+        #expect(data.module == module)
+        #expect(data.isTune)
+        #expect(data.productName == TuneBLE.advertisedName)
+    }
+
+    @Test func moduleChoosesSerialPort() {
+        #expect(TuneManufacturerData.Module.blueRadios.profile == .brsp)
+        #expect(TuneManufacturerData.Module.raytac.profile == .nordicUART)
+        #expect(SerialProfile.all == [.brsp, .nordicUART])
+    }
+
+    @Test func otherProductsAreNotTunes() throws {
+        let smartBMS = try #require(TuneManufacturerData([0x8A, 0x06, 0x00, 0x06, 0x12, 0x34]))
+        #expect(!smartBMS.isTune)
+        #expect(smartBMS.productName == "123\\SmartBMS")
+    }
+
+    @Test func rejectsOtherCompaniesAndShortData() {
+        #expect(TuneManufacturerData([0x4C, 0x00, 0x00, 0x01, 0x12, 0x34]) == nil) // Apple
+        #expect(TuneManufacturerData([0x85, 0x00, 0x00, 0x01, 0x12]) == nil)
+    }
+}

@@ -80,7 +80,7 @@ public enum TuneMessage: Equatable, Sendable {
     case version(VersionReport)
 }
 
-/// Turns the BRSP byte stream into messages.
+/// Turns the serial byte stream (BRSP or Nordic UART) into messages.
 ///
 /// BLE notifications can split a frame or join several, so this keeps the
 /// unfinished tail between calls. Bytes it can't match (echoes, unknown
