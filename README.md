@@ -90,7 +90,7 @@ The app keeps a debug log, including in TestFlight builds. To see or share it, o
 
 The log records:
 
-- **Bluetooth**: state and permission, the devices seen while scanning (RSSI, services, manufacturer data, and the name only for devices that look like a 123\TUNE+), connect attempts, the services and characteristics the unit offers, the data-mode write, the notification subscription, and every disconnect with its error code.
+- **Bluetooth**: state and permission, the devices seen while scanning (RSSI, services, manufacturer data, and the name only for devices that look like a 123\TUNE+), connect attempts, the services and characteristics the unit offers, the data-mode write, the notification subscription, and every disconnect with its error code. If a device lacks the 123\TUNE+ (BRSP) service, the app lists every service's characteristics, descriptions and Device Information strings once per app session before it gives up. It only reads; serial number and system ID are left out.
 - **Data stream**: requests sent, the first 200 received packets of each connection in hex and ASCII, the first frame on each channel, the version report, and then a summary every 10 seconds. Turn on **Log every packet** to log the whole stream.
 - **App**: launch, foreground and background changes, retries.
 

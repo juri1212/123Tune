@@ -39,6 +39,8 @@ final class BluetoothCentral: NSObject {
     @ObservationIgnored private var wantsScan = false
     /// Devices seen in the current scan. True once logged as a 123\TUNE+.
     @ObservationIgnored private var seenInScan: [UUID: Bool] = [:]
+    /// Devices whose whole GATT layout was logged in this app session.
+    @ObservationIgnored private var surveyed: Set<UUID> = []
 
     func startScan() {
         wantsScan = true
@@ -114,6 +116,11 @@ final class BluetoothCentral: NSObject {
         // iOS keeps trying until the device shows up, so this can wait for a long time.
         log("Connecting to \(link.name) \(link.id) (\(source), state \(peripheral.state.logName))")
         manager.connect(peripheral)
+    }
+
+    /// True the first time it's asked about a device in this app session.
+    fileprivate func shouldSurvey(_ id: UUID) -> Bool {
+        surveyed.insert(id).inserted
     }
 
     fileprivate func log(_ message: String) {
@@ -222,6 +229,17 @@ final class BLELink: NSObject, TuneLink {
     private var rx: CBCharacteristic?
     private var finished = false
     private var connectedAt: Date?
+    /// Set while the link lists a device that lacks BRSP, before it gives up.
+    private var survey: Survey?
+
+    private struct Survey {
+        /// What the user sees once the survey is done.
+        let reason: String
+        /// Services whose characteristics haven't come back yet.
+        var pending: [CBService]
+        /// Bumped on every answer; the survey ends after a quiet spell.
+        var activity = 0
+    }
 
     /// Seconds since the BLE connection came up.
     var uptime: TimeInterval? {
@@ -276,17 +294,110 @@ final class BLELink: NSObject, TuneLink {
         central.log(detail)
         fail(reason)
     }
+
+    /// Logs every characteristic of `services`, their user descriptions and
+    /// the Device Information strings, then fails with `reason`. Everything
+    /// here only reads. Runs once per device and app session, so the retries
+    /// that follow don't flood the log.
+    private func startSurvey(of services: [CBService], on peripheral: CBPeripheral, failingWith reason: String) {
+        guard !services.isEmpty, central.shouldSurvey(id) else {
+            fail(reason)
+            return
+        }
+        central.log("Listing every service to record this device's layout")
+        survey = Survey(reason: reason, pending: services)
+        for service in services {
+            peripheral.discoverCharacteristics(nil, for: service)
+        }
+        // Don't hang if a callback never comes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            self?.finishSurvey()
+        }
+    }
+
+    private func surveyed(_ service: CBService, on peripheral: CBPeripheral, error: Error?) {
+        let name = Self.describe(service.uuid)
+        if let error {
+            central.log("Service \(name): characteristic discovery failed: \(DebugLog.describe(error))")
+        }
+        let characteristics = service.characteristics ?? []
+        central.log("Service \(name): \(characteristics.count) characteristic\(characteristics.count == 1 ? "" : "s")")
+        for characteristic in characteristics {
+            central.log("  \(Self.describe(characteristic.uuid)) [\(characteristic.properties.logNames)]")
+            peripheral.discoverDescriptors(for: characteristic)
+            if Self.deviceInformationReads.contains(characteristic.uuid), characteristic.properties.contains(.read) {
+                peripheral.readValue(for: characteristic)
+            }
+        }
+        survey?.pending.removeAll { $0 === service }
+        surveyProgressed()
+    }
+
+    private func surveyed(descriptorsOf characteristic: CBCharacteristic, on peripheral: CBPeripheral, error: Error?) {
+        let owner = Self.describe(characteristic.uuid)
+        if let error {
+            central.log("  \(owner): descriptor discovery failed: \(DebugLog.describe(error))")
+        }
+        let descriptors = characteristic.descriptors ?? []
+        if !descriptors.isEmpty {
+            central.log("  \(owner) descriptors: \(descriptors.map { Self.describe($0.uuid) }.joined(separator: ", "))")
+        }
+        for descriptor in descriptors where descriptor.uuid == Self.userDescriptionUUID {
+            peripheral.readValue(for: descriptor)
+        }
+        surveyProgressed()
+    }
+
+    /// Ends the survey once every service is listed and nothing came back for 1.5 s.
+    private func surveyProgressed() {
+        guard var survey else { return }
+        survey.activity += 1
+        self.survey = survey
+        let mark = survey.activity
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let survey = self?.survey, survey.activity == mark, survey.pending.isEmpty else { return }
+            self?.finishSurvey()
+        }
+    }
+
+    private func finishSurvey() {
+        guard let survey else { return }
+        self.survey = nil
+        central.log("Done listing services")
+        fail(survey.reason)
+    }
+
+    /// Device Information strings that name the Bluetooth module and its
+    /// firmware. Serial number and system ID are left out of the shared log.
+    private static let deviceInformationReads: Set<CBUUID> = [
+        CBUUID(string: "2A29"), // Manufacturer Name String
+        CBUUID(string: "2A24"), // Model Number String
+        CBUUID(string: "2A27"), // Hardware Revision String
+        CBUUID(string: "2A26"), // Firmware Revision String
+        CBUUID(string: "2A28"), // Software Revision String
+        CBUUID(string: "2A50"), // PnP ID (vendor and product IDs)
+    ]
+
+    private static let userDescriptionUUID = CBUUID(string: CBUUIDCharacteristicUserDescriptionString)
+
+    /// `180A (Device Information)`, or just the UUID when iOS has no name for it.
+    private static func describe(_ uuid: CBUUID) -> String {
+        let name = uuid.description
+        return name == uuid.uuidString ? name : "\(uuid.uuidString) (\(name))"
+    }
 }
 
 extension BLELink: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         if let error { central.log("Service discovery error: \(DebugLog.describe(error))") }
         let services = peripheral.services ?? []
-        central.log("Services: \(services.map(\.uuid.uuidString).joined(separator: ", "))")
+        let list = services.map { Self.describe($0.uuid) }.joined(separator: ", ")
+        central.log("Services: \(list.isEmpty ? "none" : list)")
         guard let service = services.first(where: { $0.uuid == BluetoothCentral.serviceUUID }) else {
-            fail(
-                error?.localizedDescription ?? "This device doesn't offer the 123\\TUNE+ service",
-                logging: "The BRSP service \(TuneBLE.serviceUUID) is missing"
+            central.log("The BRSP service \(TuneBLE.serviceUUID) is missing")
+            startSurvey(
+                of: services, on: peripheral,
+                failingWith: error?.localizedDescription ?? "This device doesn't offer the 123\\TUNE+ service"
             )
             return
         }
@@ -294,6 +405,10 @@ extension BLELink: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if survey != nil {
+            surveyed(service, on: peripheral, error: error)
+            return
+        }
         if let error { central.log("Characteristic discovery error: \(DebugLog.describe(error))") }
         let characteristics = service.characteristics ?? []
         for characteristic in characteristics {
@@ -344,6 +459,7 @@ extension BLELink: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        defer { surveyProgressed() }
         let isTx = characteristic.uuid == BluetoothCentral.txUUID
         if let error {
             central.log("Value update error on \(Self.role(of: characteristic)): \(DebugLog.describe(error))")
@@ -354,7 +470,21 @@ extension BLELink: CBPeripheralDelegate {
             // DashboardModel logs the stream itself.
             onEvent?(.bytes([UInt8](value)))
         } else {
-            central.log("Read \(Self.role(of: characteristic)): \(DebugLog.hex(value))")
+            central.log("Read \(Self.role(of: characteristic)): \(DebugLog.dump([UInt8](value)))")
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverDescriptorsFor characteristic: CBCharacteristic, error: Error?) {
+        surveyed(descriptorsOf: characteristic, on: peripheral, error: error)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor descriptor: CBDescriptor, error: Error?) {
+        defer { surveyProgressed() }
+        let owner = descriptor.characteristic.map { Self.describe($0.uuid) } ?? "?"
+        if let error {
+            central.log("  \(owner): reading \(Self.describe(descriptor.uuid)) failed: \(DebugLog.describe(error))")
+        } else if let text = descriptor.value as? String {
+            central.log("  \(owner) user description: \"\(text)\"")
         }
     }
 
@@ -364,7 +494,7 @@ extension BLELink: CBPeripheralDelegate {
         case BluetoothCentral.modeUUID: "mode"
         case BluetoothCentral.rxUUID: "rx"
         case BluetoothCentral.txUUID: "tx"
-        default: characteristic.uuid.uuidString
+        default: describe(characteristic.uuid)
         }
     }
 }
