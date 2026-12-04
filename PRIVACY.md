@@ -2,11 +2,11 @@
 
 TuneDash, the rev counter app for the 123\TUNE+ ignition.
 
-Effective date: 1 December 2026
+Effective date: 4 December 2026
 
 ## Short version
 
-TuneDash collects no personal data. It has no account, no analytics, no ads and no tracking, and it doesn't send anything to a server. What it reads from your ignition, your location and your recorded drives stay on your iPhone.
+TuneDash collects no personal data. It has no account, no analytics, no ads and no tracking, and it has no server of its own. What it reads from your ignition, your location and your recorded drives stay on your iPhone. When you look at a recorded drive, the map comes from Apple Maps, so Apple learns which area the map shows.
 
 ## What the app does with data
 
@@ -16,13 +16,15 @@ TuneDash collects no personal data. It has no account, no analytics, no ads and 
 
 **Recordings.** When you tap *Record*, TuneDash saves the drive as a GPX file on your iPhone: your position, the time and the speed about once a second, together with the ignition's readings. The files are in the app's own folder, which the Files app shows under *On My iPhone › TuneDash*. They leave your iPhone only if you share them yourself, for example by AirDrop or Mail, or copy them out with the Files app. A recording shows where and when you drove, so think about who you send it to. You can delete recordings under *Connection → Recordings* or in the Files app.
 
-**Settings on your device.** The app saves a few settings on your iPhone so they're still there next time: the gauge scale, redline, dial name, temperature unit (°C or °F) and speed unit (km/h or mph), whether *Log every packet* is on, and the last ignition you connected to (the Bluetooth identifier that iOS gives it and its name, `123\TUNE+`). These never leave the device.
+**Looking at a recording.** Tapping a recording plays it back on a map. TuneDash reads the file on your iPhone and draws the route itself. The map underneath comes from Apple Maps (Apple's MapKit service): to show it, your iPhone downloads the map tiles for the area on screen from Apple, under [Apple's privacy policy](https://www.apple.com/legal/privacy/). The recording itself isn't sent anywhere.
 
-**Debug log.** To help find connection problems, the app keeps a log file on your iPhone. It contains the app and iOS version, the iPhone model (such as `iPhone16,1`), the time zone's UTC offset, Bluetooth events, signal strength and identifiers of nearby Bluetooth devices seen while searching, the data received from the ignition, whether location access is allowed, and when recordings start and stop. It doesn't contain the names of other people's Bluetooth devices, and it doesn't contain your location. The log stays on your iPhone, is limited to about 8 MB and is deleted with the app. You can clear it at any time under *Connection → Debug log → Clear log*.
+**Settings on your device.** The app saves a few settings on your iPhone so they're still there next time: the gauge scale, redline, dial name, temperature unit (°C or °F) and speed unit (km/h or mph), whether playback runs over time or distance and at which speed, whether *Log every packet* is on, and the last ignition you connected to (the Bluetooth identifier that iOS gives it and its name, `123\TUNE+`). These never leave the device.
+
+**Debug log.** To help find connection problems, the app keeps a log file on your iPhone. It contains the app and iOS version, the iPhone model (such as `iPhone16,1`), the time zone's UTC offset, Bluetooth events, signal strength and identifiers of nearby Bluetooth devices seen while searching, the data received from the ignition, whether location access is allowed, when recordings start and stop, and the number of points, length and duration of a recording you open. It doesn't contain the names of other people's Bluetooth devices, and it doesn't contain your location. The log stays on your iPhone, is limited to about 8 MB and is deleted with the app. You can clear it at any time under *Connection → Debug log → Clear log*.
 
 The log leaves your iPhone only if you send it yourself with *Share log*, for example by Mail or AirDrop. Whoever you send it to then has a copy. Please read it before attaching it to a public issue.
 
-**Network.** The App Store and TestFlight versions don't use the internet or your local network.
+**Network.** The App Store and TestFlight versions use the internet only to load the Apple map when you look at a recorded drive. They don't use your local network.
 
 ## TestFlight
 

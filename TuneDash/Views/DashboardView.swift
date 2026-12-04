@@ -145,6 +145,16 @@ struct DashboardView: View {
             )
             Spacer(minLength: 0)
             Button {
+                showingRecordings = true
+            } label: {
+                Image(systemName: "map")
+                    .font(.title3)
+                    .foregroundStyle(Vintage.ivory)
+                    .frame(width: 44, height: 44)
+                    .trimPlate(Circle())
+            }
+            .accessibilityLabel("Recordings")
+            Button {
                 showingConnection = true
             } label: {
                 Image(systemName: "antenna.radiowaves.left.and.right")

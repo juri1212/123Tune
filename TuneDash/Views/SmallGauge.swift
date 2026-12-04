@@ -116,12 +116,8 @@ struct SmallGauge: View {
 extension SmallGauge {
     static func temperature(celsius: Double?, unit: TemperatureUnit) -> SmallGauge {
         let value = celsius.map(unit.value(celsius:))
-        let scale = switch unit {
-        case .celsius: Scale(range: 0...120, step: 10, numerals: [0, 60, 120])
-        case .fahrenheit: Scale(range: 40...240, step: 20, numerals: [40, 140, 240])
-        }
         return SmallGauge(
-            face: Face(symbol: "thermometer.medium", title: "TEMP", unit: unit.symbol, scale: scale),
+            face: Face(symbol: "thermometer.medium", title: "TEMP", unit: unit.symbol, scale: .temperature(unit)),
             value: value,
             accessibilityName: "Temperature",
             reading: value.map { String(format: "%.0f ", $0) + unit.symbol }
@@ -130,11 +126,7 @@ extension SmallGauge {
 
     static func battery(volts: Double?) -> SmallGauge {
         SmallGauge(
-            face: Face(
-                symbol: "minus.plus.batteryblock",
-                title: "VOLTS",
-                scale: Scale(range: 10...16, step: 1, numerals: [11, 13, 15], redZones: [10...11, 15...16])
-            ),
+            face: Face(symbol: "minus.plus.batteryblock", title: "VOLTS", scale: .battery),
             value: volts,
             accessibilityName: "Battery",
             reading: volts.map { String(format: "%.1f V", $0) }
@@ -148,6 +140,18 @@ extension SmallGauge {
             accessibilityName: "Ignition advance",
             reading: degrees.map { String(format: "%.1f° before top dead centre", $0) }
         )
+    }
+}
+
+extension SmallGauge.Scale {
+    /// Volts, with a flat battery and overcharging in red.
+    static let battery = Self(range: 10...16, step: 1, numerals: [11, 13, 15], redZones: [10...11, 15...16])
+
+    static func temperature(_ unit: TemperatureUnit) -> Self {
+        switch unit {
+        case .celsius: Self(range: 0...120, step: 10, numerals: [0, 60, 120])
+        case .fahrenheit: Self(range: 40...240, step: 20, numerals: [40, 140, 240])
+        }
     }
 }
 
