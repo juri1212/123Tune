@@ -4,17 +4,23 @@ import SwiftUI
 /// The recorded route on an Apple map, with flags at the start and the end and a marker
 /// at the playback position that points the way the car was heading.
 ///
-/// A UIKit map, so the route is added once and only the marker moves while the slider is
-/// dragged, however long the drive.
+/// While `following`, the map is the view through the windscreen: tilted, turned the way
+/// the car is heading, the marker low in the middle and the road ahead above it.
+///
+/// A UIKit map, so the route is added once and only the marker and the camera move while
+/// the slider is dragged, however long the drive.
 struct DriveMap: UIViewRepresentable {
     /// One line per track segment.
     let routes: [[CLLocationCoordinate2D]]
     let position: CLLocationCoordinate2D
     /// Degrees from true north; nil hides the arrow.
     let course: Double?
-    /// Keeps the marker in the middle. Moving the map by hand turns it off.
+    /// Which way the driver's view looks, in degrees from true north; nil keeps the
+    /// current heading, as while standing, when GPS courses wander.
+    let heading: Double?
+    /// The driver's view. Moving the map by hand turns it off.
     @Binding var following: Bool
-    /// Each change zooms out to the whole route.
+    /// Each change zooms out to the whole route, flat and north up.
     let showAllRequest: Int
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -23,10 +29,12 @@ struct DriveMap: UIViewRepresentable {
         let coordinator = context.coordinator
         let map = FittingMapView()
         map.delegate = coordinator
-        map.pointOfInterestFilter = .excludingAll
+        let configuration = MKStandardMapConfiguration(elevationStyle: .realistic)
+        configuration.pointOfInterestFilter = .excludingAll
+        map.preferredConfiguration = configuration
         map.showsCompass = true
         map.showsScale = true
-        map.isPitchEnabled = false
+        map.isPitchEnabled = true
         map.register(PositionMarkerView.self, forAnnotationViewWithReuseIdentifier: PositionMarkerView.reuseID)
         map.register(EndpointView.self, forAnnotationViewWithReuseIdentifier: EndpointView.reuseID)
 
@@ -38,7 +46,14 @@ struct DriveMap: UIViewRepresentable {
         }
         coordinator.marker.coordinate = position
         map.addAnnotation(coordinator.marker)
-        map.onFirstLayout = { [weak coordinator] map in coordinator?.showAll(map, animated: false) }
+        map.onFirstLayout = { [weak coordinator] map in
+            guard let coordinator else { return }
+            if coordinator.parent.following {
+                coordinator.follow(map, animated: false)
+            } else {
+                coordinator.showAll(map, animated: false)
+            }
+        }
         return map
     }
 
@@ -52,39 +67,83 @@ struct DriveMap: UIViewRepresentable {
         if showAllRequest != coordinator.showAllRequest {
             coordinator.showAllRequest = showAllRequest
             coordinator.showAll(map, animated: true)
-        } else if following {
-            coordinator.follow(map)
+        } else if following, map.bounds.width > 0 {
+            // Swing round into the driver's view when it's turned on; then keep up.
+            coordinator.follow(map, animated: !coordinator.wasFollowing)
         }
+        coordinator.wasFollowing = following
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: DriveMap
         let marker = MKPointAnnotation()
         var showAllRequest: Int
-        /// The camera is moving because of `follow`, not the user.
-        private var isFollowing = false
+        /// `following` at the last update, to animate into the driver's view.
+        var wasFollowing = false
+        /// The camera is moving because of the playback, not the user.
+        private var isMoving = false
+        private var hasFollowed = false
+
+        /// The driver's view: from about this far behind and above the car, looking down
+        /// at this angle from straight down, at a point this far ahead of it. Meters and
+        /// degrees.
+        static let viewDistance = 420.0
+        static let viewPitch = 62.0
+        static let lookAhead = 40.0
 
         init(_ parent: DriveMap) {
             self.parent = parent
             showAllRequest = parent.showAllRequest
         }
 
+        /// Flat, north up, the whole route in view.
         func showAll(_ map: MKMapView, animated: Bool) {
+            isMoving = true
+            defer { isMoving = false }
+            let from = map.camera.copy() as! MKMapCamera
+            let flat = from.copy() as! MKMapCamera
+            flat.pitch = 0
+            flat.heading = 0
+            map.setCamera(flat, animated: false)
+
             let rect = map.overlays.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
-            guard !rect.isNull else {
-                map.setRegion(MKCoordinateRegion(center: parent.position, latitudinalMeters: 500, longitudinalMeters: 500), animated: animated)
-                return
+            if rect.isNull {
+                map.setRegion(MKCoordinateRegion(center: parent.position, latitudinalMeters: 500, longitudinalMeters: 500), animated: false)
+            } else {
+                // A drive that never moved still gets a street-level view.
+                let minimum = MKMapPointsPerMeterAtLatitude(parent.position.latitude) * 300
+                let padded = rect.insetBy(dx: min(0, (rect.width - minimum) / 2), dy: min(0, (rect.height - minimum) / 2))
+                // Clear of the bars over the top of the map, and of the buttons at the bottom.
+                let insets = map.safeAreaInsets
+                let padding = UIEdgeInsets(top: insets.top + 24, left: insets.left + 32, bottom: insets.bottom + 56, right: insets.right + 32)
+                map.setVisibleMapRect(padded, edgePadding: padding, animated: false)
             }
-            // A drive that never moved still gets a street-level view.
-            let minimum = MKMapPointsPerMeterAtLatitude(parent.position.latitude) * 300
-            let padded = rect.insetBy(dx: min(0, (rect.width - minimum) / 2), dy: min(0, (rect.height - minimum) / 2))
-            map.setVisibleMapRect(padded, edgePadding: UIEdgeInsets(top: 48, left: 32, bottom: 32, right: 32), animated: animated)
+            guard animated else { return }
+            // Fitted while flat; now swing there from where the camera was.
+            let target = map.camera.copy() as! MKMapCamera
+            map.setCamera(from, animated: false)
+            map.setCamera(target, animated: true)
         }
 
-        func follow(_ map: MKMapView) {
-            isFollowing = true
-            map.setCenter(parent.position, animated: false)
-            isFollowing = false
+        /// The driver's view at the playback position.
+        func follow(_ map: MKMapView, animated: Bool) {
+            // Standing still, keep looking the same way; but on the way in, look along the
+            // course if there is one rather than north.
+            let fallback = animated || !hasFollowed ? parent.course : nil
+            let heading = parent.heading ?? fallback ?? map.camera.heading
+            hasFollowed = true
+            let car = MKMapPoint(parent.position)
+            let ahead = Self.lookAhead * MKMapPointsPerMeterAtLatitude(parent.position.latitude)
+            let radians = heading * .pi / 180
+            // Map points grow east and south.
+            let centre = MKMapPoint(x: car.x + ahead * sin(radians), y: car.y - ahead * cos(radians))
+            let camera = MKMapCamera(
+                lookingAtCenter: centre.coordinate, fromDistance: Self.viewDistance,
+                pitch: Self.viewPitch, heading: heading
+            )
+            isMoving = true
+            map.setCamera(camera, animated: animated)
+            isMoving = false
         }
 
         func updateArrow(_ map: MKMapView) {
@@ -115,7 +174,7 @@ struct DriveMap: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, regionWillChangeAnimated animated: Bool) {
-            guard !isFollowing, parent.following, Self.isDragged(map) else { return }
+            guard !isMoving, parent.following, Self.isDragged(map) else { return }
             // Hand the map back to the user, after this update rather than during it.
             Task { @MainActor in self.parent.following = false }
         }

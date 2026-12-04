@@ -183,6 +183,34 @@ struct TrackTimelineTests {
         #expect(abs(try #require(timeline.sample(atElapsed: 0.5).course) - 355) < 1e-9)
     }
 
+    /// Driving a quarter circle to the right in 10 s, then straight on, then crawling.
+    @Test func measuresTheTurnRate() throws {
+        let start = Self.start
+        var points: [TrackPoint] = []
+        for second in 0...20 {
+            let course = second <= 10 ? Double(second) * 9 : 90
+            points.append(TrackPoint(time: start.addingTimeInterval(Double(second)), latitude: 0, longitude: 0, speed: 10, course: course))
+        }
+        points.append(TrackPoint(time: start.addingTimeInterval(21), latitude: 0, longitude: 0, speed: 0.5, course: 200))
+        let timeline = try #require(TrackTimeline(GPXTrack(segments: [points])))
+
+        #expect(abs(try #require(timeline.turnRate(atElapsed: 5)) - 9) < 1e-9)
+        #expect(abs(try #require(timeline.turnRate(atElapsed: 15))) < 1e-9)
+        // Too slow for the course to mean anything.
+        #expect(timeline.turnRate(atElapsed: 21) == nil)
+
+        // Left is negative, also across north.
+        let left = [350.0, 0, 10].reversed().enumerated().map { second, course in
+            TrackPoint(time: start.addingTimeInterval(Double(second)), latitude: 0, longitude: 0, speed: 10, course: course)
+        }
+        let turningLeft = try #require(TrackTimeline(GPXTrack(segments: [left])))
+        #expect(abs(try #require(turningLeft.turnRate(atElapsed: 1)) + 10) < 1e-9)
+    }
+
+    @Test func noTurnRateAcrossAGap() {
+        #expect(Self.timeline.turnRate(atElapsed: 30, window: 4) == nil)
+    }
+
     @Test func emptyTrackHasNoTimeline() {
         #expect(TrackTimeline(GPXTrack(segments: [[]])) == nil)
     }

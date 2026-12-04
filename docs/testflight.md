@@ -26,7 +26,7 @@ Order of steps:
 ```text
 TuneDash is a rev counter for classic cars with a 123\TUNE+ Bluetooth ignition. It connects to the ignition over Bluetooth and shows engine speed on a large analog gauge, with small gauges for temperature (°C or °F), battery voltage and ignition advance.
 
-It also shows your GPS speed and can record a drive as a GPX file: your track and speed together with the engine data. Play a drive back in the app, on a map with a slider and a period instrument panel, or open the file in any GPX tool.
+It also shows your GPS speed and can record a drive as a GPX file: your track and speed together with the engine data. Play a drive back in the app from the driver's seat, with the map through the windscreen, a period instrument panel and a steering wheel that turns as you did, or open the file in any GPX tool.
 
 TuneDash only reads data. It never changes the ignition's curves or settings.
 
@@ -80,7 +80,7 @@ Please try:
 5. Gauge settings: set the scale and redline for your engine, the dial name printed on the rev counter, and °C or °F (Connection → Gauges). Do they stick after restarting the app?
 6. Landscape, and iPad if you have one.
 7. GPS speed and recording: tap Speed below the small gauges and allow location. Does the speed match the car's speedometer? Tap Record before a drive and stop it afterwards (only when parked, or let a passenger do it). Share the GPX file from Connection → Recordings and open it in a GPX viewer: does the track look right, with rpm in each point?
-8. Playback: tap the map button on the dashboard and open a recording. Drag the slider, switch between Time and Distance, and try Play. Does the marker follow the route, and do the gauges show what the car did at that point?
+8. Playback: tap the map button on the dashboard and open a recording. Drag the slider, switch between Time and Distance, and try Play. Does the view through the windscreen follow the road, does the steering wheel turn the right way in bends, and do the gauges show what the car did at that point? Try the map button for the whole route, and the steering-wheel button to get back in the car.
 
 If something goes wrong, please send the debug log: Connection → Debug log → Share log. Tapping "Add marker" just before you start the engine helps us find the moment. The log contains no personal data, but read it before posting it publicly.
 

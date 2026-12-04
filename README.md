@@ -1,6 +1,6 @@
 # 123Tune: TuneDash
 
-An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car. It also shows the GPS speed and records drives as GPX files, with the ignition's readings in every track point, and plays them back on a map under a dashboard modelled on an Austin-Healey's.
+An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car. It also shows the GPS speed and records drives as GPX files, with the ignition's readings in every track point, and plays them back from the driver's seat of a period roadster: the map through the windscreen, an Austin-Healey style dash, and a wood-rimmed wheel that turns as the car did.
 
 ```
 123Tune/
@@ -59,9 +59,11 @@ Recordings are in the app's Documents folder. The map button on the dashboard, o
 
 ### Playing back a drive
 
-A recording opens on a map with the route, a flag at the start and the finish, and a marker that points the way the car was heading. Below the map sits an Austin-Healey style instrument panel with the readings at the marker: the dual battery and temperature gauge where the oil and water gauge sits, the rev counter, a speedometer whose trip meter shows the distance so far and whose odometer shows the whole drive, and the advance gauge in place of the fuel gauge. The speedometer's IGNITION lamp lights where the ignition was on with the engine stopped.
+A recording opens in the driver's seat. Through the windscreen, the map is tilted and turned the way the car was heading, with the route, a flag at the start and the finish, and a marker at the playback position. Below the screen sit the red scuttle, a padded dash roll and an Austin-Healey style instrument panel with the readings at the marker: the dual battery and temperature gauge where the oil and water gauge sits, the rev counter, a speedometer whose trip meter shows the distance so far and whose odometer shows the whole drive, and the advance gauge in place of the fuel gauge. The speedometer's IGNITION lamp lights where the ignition was on with the engine stopped.
 
-The slider under the panel runs over the drive's time or its distance (*Time* / *Distance*); with *Distance*, stops take no room on the slider. Between two track points the position and the readings are interpolated. During a gap between track segments, the marker waits at the last point and the needles drop to their stops, since nothing was recorded. **Play** replays the drive at 1×, 10× or 60× and skips those gaps. The location button keeps the marker in the middle of the map; moving the map by hand turns that off.
+The steering wheel in front of the instruments turns as the car turned. The angle is worked out from how fast the course changed and the speed (a 2.3 m wheelbase and a 15:1 steering box, so about three turns lock to lock); below walking pace, where GPS courses wander, the wheel stays straight.
+
+The slider at the bottom runs over the drive's time or its distance (*Time* / *Distance*); with *Distance*, stops take no room on the slider. Between two track points the position and the readings are interpolated. During a gap between track segments, the marker waits at the last point and the needles drop to their stops, since nothing was recorded. **Play** replays the drive at 1×, 10× or 60× and skips those gaps. The steering-wheel button brings back the driver's view; the map button shows the whole route from above, north up. Moving the map by hand leaves the driver's view too.
 
 The viewer reads other apps' GPX files too, if they're in the same folder: tracks with times, the speed from Garmin's extension or GPX 1.0 (otherwise worked out from the positions), and no ignition data.
 

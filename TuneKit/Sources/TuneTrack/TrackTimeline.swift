@@ -148,6 +148,25 @@ public struct TrackTimeline: Sendable {
         return elapsed[i + 1]
     }
 
+    /// How fast the car was turning at `seconds`, in degrees per second, positive to the
+    /// right: the change of course from `window / 2` before to `window / 2` after. Nil
+    /// when the course isn't known on both sides, below `minimumSpeed` (m/s), where GPS
+    /// courses wander, or across a gap between segments.
+    public func turnRate(atElapsed seconds: TimeInterval, window: TimeInterval = 2, minimumSpeed: Double = 2) -> Double? {
+        let before = sample(atElapsed: seconds - window / 2)
+        let after = sample(atElapsed: seconds + window / 2)
+        let interval = after.elapsed - before.elapsed
+        guard interval >= window / 4,
+              segmentIndex[before.index] == segmentIndex[after.index],
+              let from = before.course, let to = after.course,
+              let v1 = before.speed, let v2 = after.speed, min(v1, v2) >= minimumSpeed
+        else { return nil }
+        var delta = (to - from).truncatingRemainder(dividingBy: 360)
+        if delta > 180 { delta -= 360 }
+        if delta < -180 { delta += 360 }
+        return delta / interval
+    }
+
     private func sample(at i: Int, elapsed t: TimeInterval) -> Sample {
         let point = points[i]
         return Sample(

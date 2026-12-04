@@ -3,9 +3,9 @@ import SwiftUI
 import TuneProtocol
 import TuneTrack
 
-/// Plays back a recorded drive: the route on a map with a marker, the Austin-Healey
-/// dashboard with the readings at the marker, and a slider over the drive's time or
-/// distance at the bottom.
+/// Plays back a recorded drive from the driver's seat: the map through the windscreen,
+/// the Austin-Healey dash with the readings at the marker, the wheel turning as the car
+/// turned, and a slider over the drive's time or distance at the bottom.
 struct DriveViewer: View {
     let recording: Recording
 
@@ -80,8 +80,8 @@ struct LoadedDrive: Sendable {
     let isTruncated: Bool
 
     nonisolated init(contentsOf url: URL) throws {
-        let track = try GPX.read(contentsOf: url)
-        try self.init(track: track)
+        // Assigned rather than delegated, which Xcode previews can't compile.
+        self = try LoadedDrive(track: GPX.read(contentsOf: url))
     }
 
     nonisolated init(track: GPXTrack) throws {
@@ -94,7 +94,7 @@ struct LoadedDrive: Sendable {
     }
 }
 
-/// The map, the dashboard and the slider for one loaded drive.
+/// The windscreen, the dash and the slider for one loaded drive.
 private struct DrivePlayback: View {
     let drive: LoadedDrive
 
@@ -115,7 +115,8 @@ private struct DrivePlayback: View {
     /// Seconds since the drive's first point.
     @State private var elapsed: TimeInterval = 0
     @State private var isPlaying = false
-    @State private var following = false
+    /// The driver's view through the windscreen, rather than a map to move by hand.
+    @State private var following = true
     @State private var showAllRequest = 0
 
     private var timeline: TrackTimeline { drive.timeline }
@@ -124,56 +125,79 @@ private struct DrivePlayback: View {
     var body: some View {
         let sample = timeline.sample(atElapsed: elapsed)
         GeometryReader { proxy in
-            if proxy.size.width > proxy.size.height * 1.15 {
-                // Landscape: the dashboard and the slider beside the map.
-                HStack(spacing: 0) {
-                    map(sample)
-                    controls(sample)
-                        .frame(width: min(460, proxy.size.width * 0.5))
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .background(background)
+            // Landscape shows only the top of the wheel, with the slider over the rest of it.
+            let compact = proxy.size.width > proxy.size.height * 1.15
+            let size = CockpitDash.size(
+                width: proxy.size.width,
+                height: compact ? proxy.size.height * 0.66 : proxy.size.height * 0.7 - 100,
+                showsHub: !compact
+            )
+            VStack(spacing: 0) {
+                windscreen(sample)
+                CockpitDash(
+                    readings: readings(sample),
+                    maxRPM: maxRPM, redline: redline, dialName: dialName,
+                    speedUnit: speedUnit, temperatureUnit: temperatureUnit,
+                    steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
+                    plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
+                    size: size, showsHub: !compact
+                )
+                .ignoresSafeArea(edges: .horizontal)
+                .overlay(alignment: .bottom) {
+                    if compact { controls(sample, compact: true) }
                 }
-            } else {
-                VStack(spacing: 0) {
-                    map(sample)
-                    controls(sample)
-                        .frame(maxWidth: .infinity)
-                        .background(background)
-                }
+                if !compact { controls(sample, compact: false) }
             }
         }
         .task(id: isPlaying) { await play() }
         .onDisappear { isPlaying = false }
     }
 
-    private func map(_ sample: TrackTimeline.Sample) -> some View {
-        DriveMap(
-            routes: drive.routes,
-            position: CLLocationCoordinate2D(latitude: sample.latitude, longitude: sample.longitude),
-            course: sample.course,
-            following: $following,
-            showAllRequest: showAllRequest
-        )
-        .ignoresSafeArea(edges: [.horizontal, .bottom])
-        .overlay(alignment: .bottomTrailing) { mapButtons }
+    /// The map through the glass, up under the navigation bar, between the frame's posts.
+    private func windscreen(_ sample: TrackTimeline.Sample) -> some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                DriveMap(
+                    routes: drive.routes,
+                    position: CLLocationCoordinate2D(latitude: sample.latitude, longitude: sample.longitude),
+                    course: sample.course,
+                    heading: (sample.speed ?? 0) > 1.5 ? sample.course : nil,
+                    following: $following,
+                    showAllRequest: showAllRequest
+                )
+                .overlay { WindscreenPillars() }
+                .ignoresSafeArea(edges: [.top, .horizontal])
+            }
+            .overlay(alignment: .bottomTrailing) { mapButtons }
     }
 
-    /// The dashboard, directly above the slider.
-    private func controls(_ sample: TrackTimeline.Sample) -> some View {
-        VStack(spacing: 12) {
-            HealeyDashboard(
-                readings: readings(sample),
-                maxRPM: maxRPM, redline: redline, dialName: dialName,
-                speedUnit: speedUnit, temperatureUnit: temperatureUnit,
-                plate: timeline.hasIgnition ? nil : "NO IGNITION DATA"
-            )
-            scrubber(sample)
-        }
-        .frame(maxWidth: 620)
-        .padding(.horizontal)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
+    /// The slider and its buttons in the dark of the footwell, where the wheel fades out:
+    /// below the dash, or in landscape over the lower part of the wheel.
+    private func controls(_ sample: TrackTimeline.Sample, compact: Bool) -> some View {
+        let fade: CGFloat = compact ? 40 : 28
+        return scrubber(sample, compact: compact)
+            .frame(maxWidth: compact ? 760 : 620)
+            .padding(.horizontal)
+            .padding(.top, compact ? 6 : 10)
+            .padding(.bottom, compact ? 4 : 8)
+            .frame(maxWidth: .infinity)
+            .background {
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        colors: [Self.footwell.opacity(0), Self.footwell.opacity(compact ? 0.6 : 1)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: fade)
+                    Self.footwell.opacity(compact ? 0.6 : 1)
+                }
+                .padding(.top, -fade)
+                .ignoresSafeArea(edges: [.horizontal, .bottom])
+                .allowsHitTesting(false)
+            }
     }
+
+    private static let footwell = Color(red: 0.025, green: 0.025, blue: 0.03)
 
     private func readings(_ sample: TrackTimeline.Sample) -> DashReadings {
         let live = sample.ignition
@@ -192,61 +216,92 @@ private struct DrivePlayback: View {
 
     // MARK: - Slider
 
-    private func scrubber(_ sample: TrackTimeline.Sample) -> some View {
-        VStack(spacing: 6) {
+    /// Two rows in portrait; one in landscape, where height is short.
+    @ViewBuilder
+    private func scrubber(_ sample: TrackTimeline.Sample, compact: Bool) -> some View {
+        if compact {
             HStack(spacing: 12) {
-                Button {
-                    isPlaying.toggle()
-                } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.body)
-                        .foregroundStyle(Vintage.ivory)
-                        .frame(width: 44, height: 44)
-                        .trimPlate(Circle(), lineWidth: 2)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isPlaying ? "Pause" : "Play")
-
-                Slider(value: sliderValue(sample), in: 0...max(axisLength, 1)) { editing in
-                    if editing { isPlaying = false }
-                }
-                .accessibilityLabel(axis == .time ? "Time" : "Distance")
-                .accessibilityValue(positionText(sample))
+                playButton(diameter: 38)
+                slider(sample)
+                position(sample)
+                    .fixedSize()
+                axisPicker
+                rateButton
             }
-
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(positionText(sample))
-                        .font(Vintage.font(.subheadline, size: 15))
-                        .foregroundStyle(Vintage.ivory)
-                    Text(sample.time.formatted(date: .omitted, time: .standard))
-                        .font(Vintage.font(.caption, size: 11))
-                        .foregroundStyle(Vintage.ivory.opacity(0.55))
+        } else {
+            VStack(spacing: 6) {
+                HStack(spacing: 12) {
+                    playButton(diameter: 44)
+                    slider(sample)
                 }
-                .monospacedDigit()
-                Spacer(minLength: 8)
-                Picker("Slider", selection: $axis) {
-                    Text("Time").tag(Axis.time)
-                    Text("Distance").tag(Axis.distance)
+                HStack(alignment: .firstTextBaseline) {
+                    position(sample)
+                    Spacer(minLength: 8)
+                    axisPicker
+                    Spacer(minLength: 8)
+                    rateButton
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                Spacer(minLength: 8)
-                Button {
-                    rate = Self.rates.first { $0 > rate } ?? Self.rates[0]
-                } label: {
-                    Text("\(Int(rate))×")
-                        .font(Vintage.font(.subheadline, size: 14))
-                        .monospacedDigit()
-                        .foregroundStyle(Vintage.ivory)
-                        .frame(minWidth: 44, minHeight: 30)
-                        .trimPlate(Capsule(), lineWidth: 1.5)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Playback speed")
-                .accessibilityValue("\(Int(rate)) times")
             }
         }
+    }
+
+    private func playButton(diameter: CGFloat) -> some View {
+        Button {
+            isPlaying.toggle()
+        } label: {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.body)
+                .foregroundStyle(Vintage.ivory)
+                .frame(width: diameter, height: diameter)
+                .trimPlate(Circle(), lineWidth: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isPlaying ? "Pause" : "Play")
+    }
+
+    private func slider(_ sample: TrackTimeline.Sample) -> some View {
+        Slider(value: sliderValue(sample), in: 0...max(axisLength, 1)) { editing in
+            if editing { isPlaying = false }
+        }
+        .accessibilityLabel(axis == .time ? "Time" : "Distance")
+        .accessibilityValue(positionText(sample))
+    }
+
+    private func position(_ sample: TrackTimeline.Sample) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(positionText(sample))
+                .font(Vintage.font(.subheadline, size: 15))
+                .foregroundStyle(Vintage.ivory)
+            Text(sample.time.formatted(date: .omitted, time: .standard))
+                .font(Vintage.font(.caption, size: 11))
+                .foregroundStyle(Vintage.ivory.opacity(0.55))
+        }
+        .monospacedDigit()
+    }
+
+    private var axisPicker: some View {
+        Picker("Slider", selection: $axis) {
+            Text("Time").tag(Axis.time)
+            Text("Distance").tag(Axis.distance)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+    }
+
+    private var rateButton: some View {
+        Button {
+            rate = Self.rates.first { $0 > rate } ?? Self.rates[0]
+        } label: {
+            Text("\(Int(rate))×")
+                .font(Vintage.font(.subheadline, size: 14))
+                .monospacedDigit()
+                .foregroundStyle(Vintage.ivory)
+                .frame(minWidth: 44, minHeight: 30)
+                .trimPlate(Capsule(), lineWidth: 1.5)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Playback speed")
+        .accessibilityValue("\(Int(rate)) times")
     }
 
     private var axisLength: Double {
@@ -296,39 +351,34 @@ private struct DrivePlayback: View {
 
     // MARK: - Map
 
+    /// Between the driver's view and the whole route from above.
     private var mapButtons: some View {
-        VStack(spacing: 10) {
-            mapButton(following ? "location.fill" : "location", label: following ? "Stop following" : "Follow position") {
-                following.toggle()
+        HStack(spacing: 10) {
+            mapButton("steeringwheel", label: "Driver's view", isOn: following) {
+                following = true
             }
-            mapButton("arrow.up.left.and.arrow.down.right", label: "Show whole drive") {
+            mapButton("map", label: "Whole drive", isOn: !following) {
                 following = false
                 showAllRequest += 1
             }
         }
-        .padding(12)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12 + WindscreenPillars.width(for: 400))
     }
 
-    private func mapButton(_ symbol: String, label: String, perform: @escaping () -> Void) -> some View {
+    private func mapButton(_ symbol: String, label: String, isOn: Bool, perform: @escaping () -> Void) -> some View {
         Button {
             perform()
         } label: {
             Image(systemName: symbol)
                 .font(.body)
-                .foregroundStyle(Vintage.ivory)
+                .foregroundStyle(isOn ? Vintage.amber : Vintage.ivory)
                 .frame(width: 40, height: 40)
                 .trimPlate(Circle(), lineWidth: 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-
-    private var background: some View {
-        LinearGradient(
-            colors: [Color(red: 0.09, green: 0.09, blue: 0.11), Color(red: 0.02, green: 0.02, blue: 0.03)],
-            startPoint: .top, endPoint: .bottom
-        )
-        .ignoresSafeArea()
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
