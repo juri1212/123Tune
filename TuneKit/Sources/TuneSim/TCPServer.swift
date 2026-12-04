@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Serves the same BRSP byte stream over TCP.
+/// Serves the same serial byte stream over TCP.
 ///
 /// The iOS Simulator has no Bluetooth, so the app connects here instead
 /// (localhost from the Simulator, or the Mac's IP from an iPhone on the same Wi-Fi).

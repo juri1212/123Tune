@@ -5,6 +5,8 @@ struct DashboardView: View {
     @Environment(DashboardModel.self) private var model
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
+    @AppStorage("gauge.dialName") private var dialName = RevCounterGauge.defaultDialName
+    @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
     @Environment(\.openURL) private var openURL
     @State private var showingConnection = false
@@ -23,8 +25,9 @@ struct DashboardView: View {
                         VStack(spacing: 16) {
                             header
                             Spacer(minLength: 0)
-                            tiles(columns: 3)
-                            peakButton
+                            instruments
+                            gaugeFooter
+                            driveTile
                         }
                         .frame(maxWidth: 380)
                     }
@@ -33,9 +36,10 @@ struct DashboardView: View {
                         header
                         Spacer(minLength: 0)
                         gauge
-                        peakButton
+                        gaugeFooter
                         Spacer(minLength: 0)
-                        tiles(columns: 3)
+                        instruments
+                        driveTile
                     }
                 }
             }
@@ -43,7 +47,7 @@ struct DashboardView: View {
         }
         .background(background)
         .sheet(isPresented: $showingConnection) {
-            ConnectionSheet(maxRPM: $maxRPM, redline: $redline)
+            ConnectionSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
         }
         .sheet(isPresented: $showingRecordings) {
             NavigationStack {
@@ -112,6 +116,7 @@ struct DashboardView: View {
                 }
             }
         )
+        .frame(maxWidth: 480)
     }
 
     private func summaryText(_ summary: DriveRecorder.Summary) -> String {
@@ -144,8 +149,9 @@ struct DashboardView: View {
             } label: {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .font(.title3)
+                    .foregroundStyle(Vintage.ivory)
                     .frame(width: 44, height: 44)
-                    .background(Color.white.opacity(0.08), in: .circle)
+                    .trimPlate(Circle())
             }
             .accessibilityLabel("Connection")
         }
@@ -157,66 +163,67 @@ struct DashboardView: View {
             maxRPM: maxRPM,
             redline: redline,
             peakRPM: model.peakRPM,
-            isLive: !model.isStale
+            isLive: !model.isStale,
+            dialName: dialName
         )
         .frame(maxWidth: 520)
         .onTapGesture { model.resetPeak() }
     }
 
+    /// Connect button until a 123\TUNE+ is chosen, then the exact rpm and the peak.
     @ViewBuilder
-    private var peakButton: some View {
+    private var gaugeFooter: some View {
         if model.target == nil {
             Button {
                 showingConnection = true
             } label: {
                 Label("Connect to your 123\\TUNE+", systemImage: "bolt.horizontal.circle")
-                    .font(.headline)
-                    .padding(.horizontal, 8)
+                    .font(Vintage.font(.headline, size: 17))
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(TrimButtonStyle())
         } else {
-            Button {
-                model.resetPeak()
-            } label: {
-                Label("Peak \(Int(model.peakRPM).formatted(.number.grouping(.never))) rpm", systemImage: "arrow.counterclockwise")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .opacity(model.peakRPM > 0 ? 1 : 0)
-            .accessibilityHint("Resets the peak marker")
+            Text(currentRPM)
+                .font(Vintage.font(.headline, size: 17))
+                .monospacedDigit()
+                .foregroundStyle(Vintage.ivory.opacity(model.isStale ? 0.4 : 0.85))
+                .contentTransition(.numericText())
+                .animation(.easeOut(duration: 0.12), value: currentRPM)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    Button {
+                        model.resetPeak()
+                    } label: {
+                        Label("Peak \(Int(model.peakRPM).formatted(.number.grouping(.never)))", systemImage: "arrow.counterclockwise")
+                            .font(Vintage.font(.footnote, size: 13))
+                            .foregroundStyle(Vintage.ivory.opacity(0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(model.peakRPM > 0 ? 1 : 0)
+                    .accessibilityHidden(model.peakRPM == 0)
+                    .accessibilityLabel("Peak \(Int(model.peakRPM)) rpm")
+                    .accessibilityHint("Resets the peak marker")
+                }
         }
     }
 
-    private func tiles(columns: Int) -> some View {
-        VStack(spacing: 10) {
-            driveTile
-            readouts(columns: columns)
-        }
+    private var currentRPM: String {
+        guard !model.isStale, let rpm = model.live.rpm else { return "— rpm" }
+        return "\(Int(max(rpm, 0)).formatted(.number.grouping(.never))) rpm"
     }
 
-    private func readouts(columns: Int) -> some View {
+    /// Small gauges for the readings that matter on the road. The ignition also sends
+    /// manifold pressure, coil current and tuning mode; those go only into drive
+    /// recordings and the debug log.
+    private var instruments: some View {
         let live = model.live
-        let dimmed = model.isStale
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
-            MetricTile(title: "Advance", systemImage: "dial.medium", value: format(live.advance, "%.1f"), unit: "°", dimmed: dimmed)
-            MetricTile(title: "Manifold", systemImage: "gauge.with.dots.needle.33percent", value: format(live.manifoldPressure, "%.0f"), unit: "kPa", dimmed: dimmed)
-            MetricTile(title: "Temp", systemImage: "thermometer.medium", value: format(live.temperature, "%.0f"), unit: "°C", dimmed: dimmed)
-            MetricTile(title: "Battery", systemImage: "minus.plus.batteryblock", value: format(live.voltage, "%.1f"), unit: "V", dimmed: dimmed)
-            MetricTile(title: "Coil", systemImage: "bolt", value: format(live.coilCurrent, "%.1f"), unit: "A", dimmed: dimmed)
-            MetricTile(
-                title: "Tuning",
-                systemImage: "slider.horizontal.3",
-                value: live.tuningMode.map { $0 ? "On" : "Off" } ?? "—",
-                unit: "",
-                tint: live.tuningMode == true ? .orange : .white,
-                dimmed: dimmed
-            )
+        // Without fresh data the needles drop to their stops, like the rev counter.
+        func reading(_ value: Double?) -> Double? { model.isStale ? nil : value }
+        return HStack(spacing: 12) {
+            SmallGauge.temperature(celsius: reading(live.temperature), unit: temperatureUnit)
+            SmallGauge.battery(volts: reading(live.voltage))
+            SmallGauge.advance(degrees: reading(live.advance))
         }
-    }
-
-    private func format(_ value: Double?, _ format: String) -> String {
-        value.map { String(format: format, $0) } ?? "—"
+        .frame(maxWidth: 480)
     }
 
     private var background: some View {

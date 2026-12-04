@@ -24,7 +24,7 @@ Order of steps:
 **Beta App Description**
 
 ```text
-TuneDash is a rev counter for classic cars with a 123\TUNE+ Bluetooth ignition. It connects to the ignition over Bluetooth and shows engine speed on a large analog gauge, with live readouts for ignition advance, manifold pressure, temperature, battery voltage, coil current and tuning mode.
+TuneDash is a rev counter for classic cars with a 123\TUNE+ Bluetooth ignition. It connects to the ignition over Bluetooth and shows engine speed on a large analog gauge, with small gauges for temperature (°C or °F), battery voltage and ignition advance.
 
 It also shows your GPS speed and can record a drive as a GPX file: your track and speed together with the engine data, to look at later in any GPX tool.
 
@@ -48,7 +48,7 @@ TuneDash is a dashboard for the 123\TUNE+, an electronic ignition for classic ca
 
 Without a 123\TUNE+ in range, the app shows the empty dashboard ("Connect to your 123\TUNE+"). Tap the antenna button at the top right to open the Connection screen: it asks for Bluetooth permission and searches for the ignition, and also holds the gauge settings, the list of recorded drives and a debug log that can be shared as a text file.
 
-Location: the Speed tile on the dashboard shows the GPS speed. Tapping it, or Record next to it, asks for location permission (while using the app only). Record saves the drive as a GPX file on the device (track, speed and engine data); stopping it offers to show the recordings, which can be shared or deleted. Speed and recording work without the ignition, so they can be tried anywhere outdoors. Location never leaves the device unless the user shares a recording.
+Location: the Speed readout below the small gauges shows the GPS speed. Tapping it, or Record next to it, asks for location permission (while using the app only). Record saves the drive as a GPX file on the device (track, speed and engine data); stopping it offers to show the recordings, which can be shared or deleted. Speed and recording work without the ignition, so they can be tried anywhere outdoors. Location never leaves the device unless the user shares a recording.
 
 To see live data without the car, the repository includes a Mac simulator that advertises over Bluetooth like the real unit: https://github.com/juri1212/123Tune (README, "On a real iPhone"). On a Mac with Xcode: cd TuneKit && swift run tune-sim. The iPhone then finds "123\TUNE+" on the Connection screen.
 
@@ -74,12 +74,12 @@ You need a 123\TUNE+ ignition and the car nearby. Best done with a helper, or pa
 
 Please try:
 1. Connect: tap the antenna button, allow Bluetooth, pick your 123\TUNE+. Does it find it, and how long does connecting take?
-2. Ignition on, engine off: do battery voltage, temperature and manifold pressure look right?
-3. Engine running: does the rev counter follow the engine smoothly, without lag or jumps? Compare idle and a few revs with the car's own tachometer if it has one. Do advance and coil current look plausible?
+2. Ignition on, engine off: do the battery and temperature gauges look right?
+3. Engine running: does the rev counter follow the engine smoothly, without lag or jumps? Compare idle and a few revs with the car's own tachometer if it has one. Does the advance gauge look plausible?
 4. Reconnect: switch the ignition off and on, walk out of range and back, and reopen the app after a while. Does it reconnect by itself?
-5. Gauge settings: set the scale and redline for your engine (Connection → Gauge). Do they stick after restarting the app?
+5. Gauge settings: set the scale and redline for your engine, the dial name printed on the rev counter, and °C or °F (Connection → Gauges). Do they stick after restarting the app?
 6. Landscape, and iPad if you have one.
-7. GPS speed and recording: tap the Speed tile and allow location. Does the speed match the car's speedometer? Tap Record before a drive and stop it afterwards (only when parked, or let a passenger do it). Share the GPX file from Connection → Recordings and open it in a GPX viewer: does the track look right, with rpm in each point?
+7. GPS speed and recording: tap Speed below the small gauges and allow location. Does the speed match the car's speedometer? Tap Record before a drive and stop it afterwards (only when parked, or let a passenger do it). Share the GPX file from Connection → Recordings and open it in a GPX viewer: does the track look right, with rpm in each point?
 
 If something goes wrong, please send the debug log: Connection → Debug log → Share log. Tapping "Add marker" just before you start the engine helps us find the moment. The log contains no personal data, but read it before posting it publicly.
 

@@ -9,32 +9,36 @@ struct StatusBadge: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(color)
-                .frame(width: 9, height: 9)
-                .shadow(color: color, radius: 4)
+            Jewel(color: color, lit: lit)
+                .frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(Vintage.font(.subheadline, size: 15))
+                    .foregroundStyle(Vintage.ivory)
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Vintage.font(.caption, size: 12))
+                    .foregroundStyle(Vintage.ivory.opacity(0.55))
             }
             .lineLimit(1)
         }
         .padding(.vertical, 8)
-        .padding(.horizontal, 14)
-        .background(Color.white.opacity(0.06), in: .capsule)
+        .padding(.leading, 10)
+        .padding(.trailing, 16)
+        .trimPlate(Capsule())
         .accessibilityElement(children: .combine)
     }
 
     private var color: Color {
         switch status {
-        case .disconnected: .gray
-        case .connecting: .yellow
-        case .connected: isStale ? .orange : .green
-        case .retrying: .red
+        case .disconnected: Vintage.cream(0.4)
+        case .connecting: Vintage.amber
+        case .connected: isStale ? Vintage.amber : Vintage.lamp
+        case .retrying: Vintage.ruby
         }
+    }
+
+    private var lit: Bool {
+        status != .disconnected
     }
 
     private var title: String {

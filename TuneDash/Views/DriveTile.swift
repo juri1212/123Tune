@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Full-width tile above the readouts: GPS speed on the left, the Record
-/// button on the right.
+/// Plate under the small gauges: GPS speed on the left, the Record button on the right.
 struct DriveTile: View {
     /// m/s, nil without a fix.
     let speed: Double?
@@ -19,24 +18,26 @@ struct DriveTile: View {
             speedReadout
             recordButton
         }
-        .padding(12)
-        .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .trimPlate(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var speedReadout: some View {
         Button(action: onSpeedTap) {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Speed", systemImage: "location.north.line")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("SPEED")
+                    .font(Vintage.font(.caption, size: 11))
+                    .tracking(1.2)
+                    .foregroundStyle(Vintage.ivory.opacity(0.55))
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(value)
-                        .font(.system(.title2, design: .rounded, weight: .semibold))
+                        .font(Vintage.font(.title2, size: 26))
                         .monospacedDigit()
-                        .opacity(shownSpeed == nil ? 0.45 : 1)
+                        .foregroundStyle(Vintage.ivory.opacity(shownSpeed == nil ? 0.4 : 1))
                     Text(caption)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(access == .notDetermined ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .font(Vintage.font(.footnote, size: 13))
+                        .foregroundStyle(access == .notDetermined ? Vintage.amber : Vintage.ivory.opacity(0.6))
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -68,39 +69,34 @@ struct DriveTile: View {
         }
     }
 
+    /// A ruby jewel, lit while recording, as on a period warning lamp.
     private var recordButton: some View {
         Button(action: onRecordTap) {
-            Group {
+            HStack(spacing: 8) {
+                Jewel(color: Vintage.ruby, lit: session != nil)
+                    .frame(width: 16, height: 16)
                 if let session {
-                    HStack(spacing: 8) {
-                        Image(systemName: "record.circle.fill")
-                            .foregroundStyle(.red)
-                            .symbolEffect(.pulse)
-                        VStack(alignment: .trailing, spacing: 1) {
-                            Text(session.startedAt, style: .timer)
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                            Text(session.points == 0 ? "Waiting for GPS" : unit.distance(meters: session.distance))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .fixedSize()
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(session.startedAt, style: .timer)
+                            .font(Vintage.font(.subheadline, size: 15))
+                            .monospacedDigit()
+                            .foregroundStyle(Vintage.ivory)
+                        Text(session.points == 0 ? "Waiting for GPS" : unit.distance(meters: session.distance))
+                            .font(Vintage.font(.caption, size: 11))
+                            .foregroundStyle(Vintage.ivory.opacity(0.6))
                     }
-                    .padding(.horizontal, 14)
-                    .background(Color.red.opacity(0.16), in: .capsule)
-                    .overlay(Capsule().strokeBorder(Color.red.opacity(0.5), lineWidth: 1))
+                    .fixedSize()
                 } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "record.circle")
-                            .foregroundStyle(.red)
-                        Text("Record")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .background(Color.white.opacity(0.08), in: .capsule)
+                    Text("Record")
+                        .font(Vintage.font(.subheadline, size: 15))
+                        .foregroundStyle(Vintage.ivory)
                 }
             }
+            .padding(.leading, 10)
+            .padding(.trailing, 16)
             .frame(minHeight: 44)
+            .trimPlate(Capsule(), lineWidth: 2)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(session == nil ? "Record drive" : "Stop recording")
