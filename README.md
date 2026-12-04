@@ -1,16 +1,18 @@
 # 123Tune: TuneDash
 
-An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car.
+An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car. It also shows the GPS speed and records drives as GPX files, with the ignition's readings in every track point.
 
 ```
 123Tune/
 ├── TuneDash.xcodeproj         iOS app project (open this)
-├── TuneDash/                  SwiftUI app: rev counter + live readouts
+├── TuneDash/                  SwiftUI app: rev counter, live readouts, GPS speed, drive recording
 ├── TuneKit/                   Swift package
 │   ├── Sources/TuneProtocol   frame decoder/encoder, BLE UUIDs (shared by app and simulator)
+│   ├── Sources/TuneTrack      GPX writer for drive recordings
 │   ├── Sources/TuneSim        `tune-sim`, the macOS simulator
-│   └── Tests/                 protocol tests against frames captured from a real unit
+│   └── Tests/                 protocol tests against frames captured from a real unit, GPX tests
 ├── ci/                        TestFlight export options, release-build check
+├── docs/gpx.md                the recordings' GPX format
 ├── docs/testflight.md         texts for external TestFlight testing
 ├── .github/workflows/         TestFlight upload
 └── 123Tune-plus-Simulator/    upstream reverse-engineering repo (iafilius), kept for reference
@@ -46,6 +48,20 @@ To run on a device under your own Apple account, set your team under *Signing & 
 ### Two Bluetooth modules
 
 A 123\TUNE+ has one of two Bluetooth modules, and each offers its own serial port. Units with a BlueRadios module offer BRSP, which iafilius reverse engineered. Units with a Raytac module offer the Nordic UART service instead. The official 123\Tune+ app (8.2.5 for Android) supports both. It tells them apart by the company ID in the advertised manufacturer data and sends the same bytes over either. TuneDash uses whichever of the two services the unit offers. It also lists a device whose manufacturer data names a 123\TUNE+, even if its name doesn't say so.
+
+## GPS speed and recording
+
+The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tapping it, or **Record**, asks for location access the first time. The unit (km/h or mph) is under *Connection → Speed and recordings*.
+
+**Record** saves the drive as a GPX file, one track point per GPS fix (about once a second): position, time, speed and course, plus rpm, advance, manifold pressure, temperature, voltage, coil current and tuning mode while live data is arriving. Speed and course use Garmin's TrackPointExtension, so most GPX tools show them; the ignition's readings are in a namespace of their own. [docs/gpx.md](docs/gpx.md) describes the format.
+
+Recordings are in the app's Documents folder. Share or delete them under *Connection → Recordings*, or open them in the Files app (*On My iPhone › TuneDash*). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
+
+In the iOS Simulator, simulate a drive with a route, for example:
+
+```sh
+xcrun simctl location booted start --speed=22 48.1374,11.5755 48.1600,11.6000 48.2000,11.6500
+```
 
 ## Debug and Release builds
 
@@ -120,7 +136,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Privacy
 
-TuneDash collects no data and has no network access in Release builds. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
+TuneDash collects no data and has no network access in Release builds. Location and recordings stay on the device unless you share a recording yourself. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
 
 ## Credits
 

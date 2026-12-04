@@ -6,15 +6,19 @@ Effective date: 1 December 2026
 
 ## Short version
 
-TuneDash collects no personal data. It has no account, no analytics, no ads and no tracking, and it doesn't send anything to a server. What it reads from your ignition stays on your iPhone.
+TuneDash collects no personal data. It has no account, no analytics, no ads and no tracking, and it doesn't send anything to a server. What it reads from your ignition, your location and your recorded drives stay on your iPhone.
 
 ## What the app does with data
 
-**Bluetooth.** TuneDash uses Bluetooth only to find your 123\TUNE+ and read its live data: engine speed, ignition advance, manifold pressure, temperature, battery voltage, coil current and tuning mode. That data is shown on screen and isn't stored, except as described under *Debug log*. The app only reads; it never changes the ignition's settings.
+**Bluetooth.** TuneDash uses Bluetooth only to find your 123\TUNE+ and read its live data: engine speed, ignition advance, manifold pressure, temperature, battery voltage, coil current and tuning mode. That data is shown on screen and isn't stored, except as described under *Recordings* and *Debug log*. The app only reads; it never changes the ignition's settings.
 
-**Settings on your device.** The app saves a few settings on your iPhone so they're still there next time: the gauge scale, redline, dial name and temperature unit (°C or °F), whether *Log every packet* is on, and the last ignition you connected to (the Bluetooth identifier that iOS gives it and its name, `123\TUNE+`). These never leave the device.
+**Location.** If you allow it, TuneDash uses your iPhone's location to show your speed and to record drives. It asks the first time you tap the speed readout or *Record*, and it uses your location only while the app is open. Your location isn't sent anywhere. You can turn location access off at any time in *Settings → TuneDash → Location*; speed and recording then stop working, and everything else keeps working.
 
-**Debug log.** To help find connection problems, the app keeps a log file on your iPhone. It contains the app and iOS version, the iPhone model (such as `iPhone16,1`), the time zone's UTC offset, Bluetooth events, signal strength and identifiers of nearby Bluetooth devices seen while searching, and the data received from the ignition. It doesn't contain the names of other people's Bluetooth devices, and it doesn't contain your location. The log stays on your iPhone, is limited to about 8 MB and is deleted with the app. You can clear it at any time under *Connection → Debug log → Clear log*.
+**Recordings.** When you tap *Record*, TuneDash saves the drive as a GPX file on your iPhone: your position, the time and the speed about once a second, together with the ignition's readings. The files are in the app's own folder, which the Files app shows under *On My iPhone › TuneDash*. They leave your iPhone only if you share them yourself, for example by AirDrop or Mail, or copy them out with the Files app. A recording shows where and when you drove, so think about who you send it to. You can delete recordings under *Connection → Recordings* or in the Files app.
+
+**Settings on your device.** The app saves a few settings on your iPhone so they're still there next time: the gauge scale, redline, dial name, temperature unit (°C or °F) and speed unit (km/h or mph), whether *Log every packet* is on, and the last ignition you connected to (the Bluetooth identifier that iOS gives it and its name, `123\TUNE+`). These never leave the device.
+
+**Debug log.** To help find connection problems, the app keeps a log file on your iPhone. It contains the app and iOS version, the iPhone model (such as `iPhone16,1`), the time zone's UTC offset, Bluetooth events, signal strength and identifiers of nearby Bluetooth devices seen while searching, the data received from the ignition, whether location access is allowed, and when recordings start and stop. It doesn't contain the names of other people's Bluetooth devices, and it doesn't contain your location. The log stays on your iPhone, is limited to about 8 MB and is deleted with the app. You can clear it at any time under *Connection → Debug log → Clear log*.
 
 The log leaves your iPhone only if you send it yourself with *Share log*, for example by Mail or AirDrop. Whoever you send it to then has a copy. Please read it before attaching it to a public issue.
 
@@ -30,7 +34,7 @@ TuneDash isn't directed at children and collects no data from anyone.
 
 ## Deleting your data
 
-Delete the app. That removes its settings and the debug log. To remove only the log, use *Clear log*.
+Delete the app. That removes its settings, your recordings and the debug log. To remove only the log, use *Clear log*. To remove a recording, swipe it away under *Connection → Recordings*.
 
 ## Changes
 

@@ -1,6 +1,8 @@
+import CoreLocation
 import Foundation
 import Observation
 import TuneProtocol
+import UIKit
 
 enum ConnectionTarget: Codable, Equatable {
     #if TCP_LINK
@@ -50,6 +52,7 @@ enum LinkStatus: Equatable {
 }
 
 /// Owns the active link, decodes the stream and holds what the dashboard shows.
+/// Also feeds GPS fixes and the live readings to the drive recorder.
 ///
 /// The dashboard only reads data. It sends `\r` and the `v@` version request,
 /// never tuning or curve commands.
@@ -66,6 +69,11 @@ final class DashboardModel {
     private(set) var updateRate = 0
 
     let bluetooth = BluetoothCentral()
+    let location = LocationTracker()
+    let recorder = DriveRecorder()
+
+    /// While connected or recording, the screen stays on.
+    var keepsScreenOn: Bool { status == .connected || recorder.isRecording }
 
     @ObservationIgnored private var link: TuneLink?
     @ObservationIgnored private var decoder = TuneStreamDecoder()
@@ -88,6 +96,8 @@ final class DashboardModel {
                 self?.tick()
             }
         }
+        location.onLocation = { [weak self] fix in self?.record(fix) }
+        location.resume()
         // A simulator target saved by a Debug build doesn't decode in Release, so it's nil there.
         let saved = Self.savedTarget
         DebugLog.log(.link, "Starting. Saved device: \(saved?.logDescription ?? "none")")
@@ -124,6 +134,41 @@ final class DashboardModel {
 
     func resetPeak() {
         peakRPM = isStale ? 0 : (live.rpm ?? 0)
+    }
+
+    /// Starts a GPX recording, asking for location access first if needed.
+    func startRecording() {
+        location.requestAccess()
+        recorder.start(creator: Self.appVersion, source: recordingSource)
+    }
+
+    func stopRecording() -> DriveRecorder.Summary? {
+        recorder.stop()
+    }
+
+    private func record(_ fix: CLLocation) {
+        guard recorder.isRecording else { return }
+        // Stale readings would put an old rpm on a new position.
+        recorder.add(fix, ignition: isStale ? nil : live)
+    }
+
+    /// For the track's `src`: `iPhone GPS, 123\TUNE+ firmware 41-10-45`.
+    private var recordingSource: String {
+        var parts = ["\(UIDevice.current.model) GPS"]
+        if let firmware {
+            parts.append("\(TuneBLE.advertisedName) firmware \(firmware)")
+        } else if target != nil {
+            parts.append(TuneBLE.advertisedName)
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    /// `TuneDash 0.1 (12)`
+    private static var appVersion: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info["CFBundleVersion"] as? String ?? "?"
+        return "TuneDash \(version) (\(build))"
     }
 
     private func openLink() {
@@ -213,6 +258,7 @@ final class DashboardModel {
     }
 
     private func tick() {
+        location.expireStale()
         updateRate = framesThisSecond
         framesThisSecond = 0
         let stale = lastFrameAt.map { Date.now.timeIntervalSince($0) > 2 } ?? true

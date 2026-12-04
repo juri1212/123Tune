@@ -1,0 +1,78 @@
+# TuneDash GPX recordings
+
+**Record** on the dashboard saves a drive as a [GPX 1.1](https://www.topografix.com/GPX/1/1/) file. Each GPS fix (about one per second) becomes a track point with the position, the GPS speed and the 123\TUNE+'s latest readings. Any GPX tool shows the track. Tools that read Garmin's TrackPointExtension also show the speed. The ignition's readings are in their own namespace, which this page describes.
+
+The files are in the app's Documents folder. Share them from **Connection → Recordings**, or open them in the Files app under *On My iPhone › TuneDash*.
+
+## Example
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="TuneDash 0.1 (12)"
+     xmlns="http://www.topografix.com/GPX/1/1"
+     xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2"
+     xmlns:tune="https://github.com/juri1212/123Tune/blob/main/docs/gpx.md" …>
+  <metadata>
+    <name>Drive 1 Dec 2026 at 07:55</name>
+    <time>2026-12-01T06:55:12.004Z</time>
+  </metadata>
+  <trk>
+    <name>Drive 1 Dec 2026 at 07:55</name>
+    <src>iPhone GPS, 123\TUNE+ firmware 41-10-45</src>
+    <trkseg>
+      <trkpt lat="48.1374000" lon="11.5755000">
+        <ele>519.4</ele>
+        <time>2026-12-01T06:55:13.000Z</time>
+        <extensions>
+          <gpxtpx:TrackPointExtension>
+            <gpxtpx:speed>13.89</gpxtpx:speed>
+            <gpxtpx:course>271.0</gpxtpx:course>
+          </gpxtpx:TrackPointExtension>
+          <tune:ignition>
+            <tune:rpm>2450</tune:rpm>
+            <tune:advance>24.4</tune:advance>
+            <tune:map>65</tune:map>
+            <tune:temp>41</tune:temp>
+            <tune:voltage>13.88</tune:voltage>
+            <tune:coil>4.39</tune:coil>
+            <tune:tuning>0</tune:tuning>
+          </tune:ignition>
+        </extensions>
+      </trkpt>
+      …
+    </trkseg>
+  </trk>
+</gpx>
+```
+
+## Track points
+
+| Element | Meaning |
+|---|---|
+| `lat`, `lon` | WGS 84 position, 7 decimals |
+| `ele` | meters above mean sea level, left out when the iPhone has no altitude |
+| `time` | UTC, with milliseconds |
+| `gpxtpx:speed` | GPS ground speed in m/s, left out when the fix has none |
+| `gpxtpx:course` | direction of travel in degrees from true north, left out when unknown |
+
+Fixes less accurate than 50 m are left out. A pause of more than 10 seconds between fixes, for example while the app was in the background, starts a new `trkseg`.
+
+## Ignition readings
+
+Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too.
+
+| Element | Unit | Resolution | Channel |
+|---|---|---|---|
+| `tune:rpm` | rpm | 50 rpm | `0` |
+| `tune:advance` | degrees BTDC | 0.2° | `1` |
+| `tune:map` | kPa absolute (100 ≈ atmospheric) | 1 kPa | `2` |
+| `tune:temp` | °C, inside the ignition unit | 1 °C | `3` |
+| `tune:voltage` | V, supply | ≈ 0.22 V | `A` |
+| `tune:coil` | A, coil current | ≈ 0.12 A | `5` |
+| `tune:tuning` | `1` when tuning mode is on, else `0` | | `4` |
+
+The unit sends its channels several times a second. A track point has one value per channel, sampled at the GPS fix, so short peaks between two fixes don't show.
+
+## Interrupted recordings
+
+The file is written as the drive goes on. If iOS ends the app during a recording, the next launch closes the file after the last complete track point, so the drive up to that point is kept.

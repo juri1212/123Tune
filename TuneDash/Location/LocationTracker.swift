@@ -1,0 +1,128 @@
+import CoreLocation
+import Foundation
+import Observation
+
+/// GPS fixes for the speed readout and drive recordings.
+///
+/// It never asks for permission by itself: the prompt appears only when the
+/// user taps the speed readout or Record. Once allowed, it runs while the app
+/// is in the foreground. iOS pauses it in the background.
+///
+/// Coordinates stay out of the debug log.
+@Observable
+final class LocationTracker: NSObject {
+    enum Access: Equatable {
+        case notDetermined
+        /// Turned off for TuneDash, or for the whole iPhone.
+        case denied
+        /// Allowed, but only approximate, which is too coarse for speed or a track.
+        case approximate
+        case allowed
+    }
+
+    private(set) var access: Access = .notDetermined
+    /// The latest fix, or nil if none arrived in the last few seconds.
+    private(set) var current: CLLocation?
+
+    /// Called for every fix, on the main thread.
+    @ObservationIgnored var onLocation: ((CLLocation) -> Void)?
+    @ObservationIgnored private var manager: CLLocationManager?
+    @ObservationIgnored private var isUpdating = false
+    @ObservationIgnored private var loggedFirstFix = false
+
+    /// A fix this old no longer counts as the current speed.
+    static let maxAge: TimeInterval = 4
+
+    /// Ground speed in m/s, nil without a fix or when the fix has no speed.
+    var speed: Double? {
+        guard let current, current.speed >= 0 else { return nil }
+        return current.speed
+    }
+
+    /// Picks up a permission given earlier and starts updates. Doesn't prompt.
+    func resume() {
+        _ = ensureManager()
+    }
+
+    /// Asks for permission the first time, and starts updates once allowed.
+    func requestAccess() {
+        let manager = ensureManager()
+        if manager.authorizationStatus == .notDetermined {
+            DebugLog.log(.gps, "Asking for location permission")
+            manager.requestWhenInUseAuthorization()
+        }
+    }
+
+    /// Drops a fix that has grown old, so the speed doesn't freeze when the
+    /// GPS loses reception. The dashboard calls this once a second.
+    func expireStale() {
+        if let current, Date.now.timeIntervalSince(current.timestamp) > Self.maxAge {
+            self.current = nil
+        }
+    }
+
+    private func ensureManager() -> CLLocationManager {
+        if let manager { return manager }
+        let manager = CLLocationManager()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = kCLDistanceFilterNone
+        manager.activityType = .automotiveNavigation
+        manager.pausesLocationUpdatesAutomatically = false
+        self.manager = manager
+        // The delegate reports the current authorization right after this.
+        return manager
+    }
+
+    private func update(from manager: CLLocationManager) {
+        let access: Access = switch manager.authorizationStatus {
+        case .notDetermined: .notDetermined
+        case .authorizedAlways, .authorizedWhenInUse:
+            manager.accuracyAuthorization == .fullAccuracy ? .allowed : .approximate
+        default: .denied
+        }
+        if access != self.access {
+            DebugLog.log(.gps, "Location access: \(access)")
+            self.access = access
+        }
+
+        let shouldUpdate = access == .allowed || access == .approximate
+        if shouldUpdate, !isUpdating {
+            manager.startUpdatingLocation()
+            isUpdating = true
+            DebugLog.log(.gps, "Location updates started")
+        } else if !shouldUpdate, isUpdating {
+            manager.stopUpdatingLocation()
+            isUpdating = false
+            current = nil
+            DebugLog.log(.gps, "Location updates stopped")
+        }
+    }
+}
+
+extension LocationTracker: CLLocationManagerDelegate {
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        update(from: manager)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        for location in locations {
+            if !loggedFirstFix {
+                loggedFirstFix = true
+                DebugLog.log(.gps, String(format: "First fix: accuracy %.0f m, speed %@",
+                                          location.horizontalAccuracy,
+                                          location.speed >= 0 ? String(format: "%.1f m/s", location.speed) : "unknown"))
+            }
+            onLocation?(location)
+        }
+        if let last = locations.last, Date.now.timeIntervalSince(last.timestamp) <= Self.maxAge {
+            current = last
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        // locationUnknown is temporary: Core Location keeps trying.
+        if (error as? CLError)?.code == .locationUnknown { return }
+        DebugLog.log(.gps, "Location error: \(DebugLog.describe(error))")
+    }
+}
