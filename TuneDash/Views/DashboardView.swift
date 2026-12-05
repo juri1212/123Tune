@@ -9,9 +9,9 @@ struct DashboardView: View {
     @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var showingConnection = false
     @State private var showingRecordings = false
-    @State private var confirmingStop = false
     @State private var showingLocationOff = false
     @State private var finishedRecording: DriveRecorder.Summary?
 
@@ -27,7 +27,7 @@ struct DashboardView: View {
                             Spacer(minLength: 0)
                             instruments
                             gaugeFooter
-                            driveTile
+                            driveArea
                         }
                         .frame(maxWidth: 380)
                     }
@@ -39,7 +39,7 @@ struct DashboardView: View {
                         gaugeFooter
                         Spacer(minLength: 0)
                         instruments
-                        driveTile
+                        driveArea
                     }
                 }
             }
@@ -61,27 +61,6 @@ struct DashboardView: View {
                         }
                     }
             }
-        }
-        .confirmationDialog("Stop recording?", isPresented: $confirmingStop, titleVisibility: .visible) {
-            Button("Stop and save") {
-                finishedRecording = model.stopRecording()
-            }
-        } message: {
-            Text(model.recorder.session?.isDemo == true
-                ? "The demo saves a sample drive as a GPX file."
-                : "The drive is saved as a GPX file.")
-        }
-        .alert(
-            alertTitle(finishedRecording),
-            isPresented: Binding(get: { finishedRecording != nil }, set: { if !$0 { finishedRecording = nil } }),
-            presenting: finishedRecording
-        ) { summary in
-            if summary.isSaved {
-                Button("Show recordings") { showingRecordings = true }
-            }
-            Button("OK", role: .cancel) {}
-        } message: { summary in
-            Text(summaryText(summary))
         }
         .alert("Location is off for TuneDash", isPresented: $showingLocationOff) {
             Button("Open Settings") {
@@ -107,38 +86,51 @@ struct DashboardView: View {
                 }
             },
             onRecordTap: {
-                if model.recorder.isRecording {
-                    confirmingStop = true
-                } else if !model.isDemo, model.location.access == .denied || model.location.access == .approximate {
+                finishedRecording = nil
+                if !model.isDemo, model.location.access == .denied || model.location.access == .approximate {
                     showingLocationOff = true
                 } else {
                     model.startRecording()
                 }
+            },
+            onStopTap: {
+                withAnimation(.snappy) { finishedRecording = model.stopRecording() }
             }
         )
         .frame(maxWidth: 480)
     }
 
-    private func alertTitle(_ summary: DriveRecorder.Summary?) -> String {
-        if summary?.isDemo == true { return "Demo drive saved" }
-        return summary?.isSaved == false ? "Nothing recorded" : "Drive saved"
-    }
-
-    private func summaryText(_ summary: DriveRecorder.Summary) -> String {
-        guard summary.isSaved else {
-            return "No GPS fix arrived while recording, so no file was kept. Try again outdoors, with a clear view of the sky."
+    /// The drive tile, or for a while after a recording stops, what it saved.
+    @ViewBuilder
+    private var driveArea: some View {
+        if let summary = finishedRecording {
+            DriveSummaryCard(
+                summary: summary,
+                unit: speedUnit,
+                onShowRecordings: {
+                    finishedRecording = nil
+                    showingRecordings = true
+                },
+                onDismiss: { withAnimation(.snappy) { finishedRecording = nil } }
+            )
+            .frame(maxWidth: 480)
+            .transition(.asymmetric(
+                insertion: .scale(scale: 0.96).combined(with: .opacity),
+                removal: .opacity
+            ))
+            .sensoryFeedback(summary.isSaved ? .success : .warning, trigger: summary)
+            .task(id: summary) {
+                // Leave it up for VoiceOver users, who close it themselves.
+                guard !voiceOverEnabled else { return }
+                try? await Task.sleep(for: .seconds(8))
+                withAnimation(.snappy) {
+                    if finishedRecording == summary { finishedRecording = nil }
+                }
+            }
+        } else {
+            driveTile
+                .transition(.opacity)
         }
-        let minutes = Duration.seconds(summary.duration.rounded())
-            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
-        var text = "\(minutes), \(speedUnit.distance(meters: summary.distance)), \(summary.points) points"
-        if summary.isDemo {
-            text = "A sample drive up the Kesselberg hairpins with simulated readings, the same in every demo: \(text)"
-        } else if summary.ignitionPoints == 0 {
-            text += ", without ignition data"
-        } else if summary.ignitionPoints < summary.points {
-            text += ", \(summary.ignitionPoints) of them with ignition data"
-        }
-        return text + ". Find it under Connection → Recordings, or in the Files app."
     }
 
     private var header: some View {
