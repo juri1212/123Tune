@@ -5,8 +5,8 @@ import TuneTrack
 
 /// Plays back a recorded drive from the driver's seat: the map through the windscreen,
 /// the Austin-Healey dash with the readings at the marker, the wheel turning as the car
-/// turned, and a slider over the drive's time or distance at the bottom. A swipe (or the
-/// toolbar's switch) turns to the same moment as plain numbers, charts and a summary.
+/// turned, and a slider over the drive's time or distance at the bottom. A swipe across the
+/// dash turns it to the same moment as plain numbers, charts and a summary.
 struct DriveViewer: View {
     let recording: Recording
 
@@ -116,7 +116,7 @@ enum PlaybackAxis: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-/// The two ways to watch a replay, side by side in a pager.
+/// The two pages of the replay's dash.
 enum PlaybackPage: String, CaseIterable, Identifiable {
     /// The retro view from the driver's seat.
     case cockpit
@@ -125,8 +125,8 @@ enum PlaybackPage: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-/// The two pages of a replay, the cockpit and the data, over one shared slider: the
-/// position, play state and axis carry over when switching pages.
+/// A replay: the map, the dash, which turns over to the data, and one shared slider: the
+/// position, play state and axis carry over when turning the dash.
 private struct DrivePlayback: View {
     let drive: LoadedDrive
 
@@ -149,7 +149,7 @@ private struct DrivePlayback: View {
     /// The driver's view through the windscreen, rather than a map to move by hand.
     @State private var following = true
     @State private var showAllRequest = 0
-    /// Where the pager is on screen, for laying out its pages.
+    /// Where the dash's pager is on screen, for laying out its pages.
     @State private var pagerFrame = CGRect.zero
 
     private var timeline: TrackTimeline { drive.timeline }
@@ -169,43 +169,32 @@ private struct DrivePlayback: View {
                 height: compact ? proxy.size.height * 0.66 : proxy.size.height * 0.68 - 100,
                 footroom: footroomPoints, footroomSizes: footroomSizes
             )
-            // The pager runs up under the navigation bar; its measured frame doesn't count
-            // that, so its top comes from the safe area.
-            let safe = proxy.frame(in: .global)
-            let pager = CGRect(
-                x: pagerFrame.minX, y: safe.minY - proxy.safeAreaInsets.top,
-                width: pagerFrame.width, height: pagerFrame.maxY - (safe.minY - proxy.safeAreaInsets.top)
-            )
+            let dashHeight = CockpitDash.height(size: size, footroom: footroomPoints + footroomSizes * size)
             VStack(spacing: 0) {
+                windscreen(sample)
+                // Only the dash turns over to the numbers; the map and the slider stay put.
                 TabView(selection: $page) {
-                    PagerPage(pager: pagerFrame.isEmpty ? .zero : pager) {
-                        VStack(spacing: 0) {
-                            windscreen(sample, trailingInset: compact ? proxy.safeAreaInsets.trailing : 0)
-                            CockpitDash(
-                                readings: readings(sample),
-                                maxRPM: maxRPM, redline: redline, dialName: dialName,
-                                speedUnit: speedUnit, temperatureUnit: temperatureUnit, paint: bodyColour,
-                                steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
-                                plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
-                                size: size, footroom: footroomPoints + footroomSizes * size
-                            )
-                            // People tap the instruments for exact values: those are on the data page.
-                            .contentShape(.rect)
-                            .onTapGesture { withAnimation { page = .data } }
-                            .accessibilityAction(named: "Show numbers") { page = .data }
-                        }
+                    PagerPage(pager: pagerFrame) {
+                        CockpitDash(
+                            readings: readings(sample),
+                            maxRPM: maxRPM, redline: redline, dialName: dialName,
+                            speedUnit: speedUnit, temperatureUnit: temperatureUnit, paint: bodyColour,
+                            steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
+                            plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
+                            size: size, footroom: footroomPoints + footroomSizes * size
+                        )
                     }
                     .tag(PlaybackPage.cockpit)
 
-                    PagerPage(pager: pagerFrame.isEmpty ? .zero : pager) {
+                    PagerPage(pager: pagerFrame) {
                         DriveDataView(
                             drive: drive, sample: sample, axis: axis,
                             speedUnit: speedUnit, temperatureUnit: temperatureUnit, redline: redline,
                             wide: compact,
-                            // Clear of the navigation bar, the screen's corners and, in
-                            // landscape, the controls laid over the bottom of the pager.
+                            // Clear of the screen's corners and, in landscape, the controls
+                            // laid over the bottom of the dash.
                             insets: EdgeInsets(
-                                top: proxy.safeAreaInsets.top,
+                                top: 0,
                                 leading: proxy.safeAreaInsets.leading,
                                 bottom: compact ? 56 : 0,
                                 trailing: proxy.safeAreaInsets.trailing
@@ -218,9 +207,9 @@ private struct DrivePlayback: View {
                     .tag(PlaybackPage.data)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                // The windscreen runs up under the navigation bar and the dash out to the
-                // screen's edges, as before the pager.
-                .ignoresSafeArea(edges: [.top, .horizontal])
+                .frame(height: dashHeight)
+                // The dash runs out to the screen's edges.
+                .ignoresSafeArea(edges: .horizontal)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pagerFrame = $0 }
                 .overlay(alignment: .bottom) {
                     if compact { controls(sample, compact: true) }
@@ -228,47 +217,37 @@ private struct DrivePlayback: View {
                 if !compact { controls(sample, compact: false) }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { pagePicker }
-        }
         .task(id: isPlaying) { await play() }
         .onDisappear { isPlaying = false }
     }
 
-    /// Switches between the cockpit and the data, the current one lit; swiping across the
-    /// page does the same. Plain buttons, since a segmented picker in the navigation bar
-    /// missed quick taps.
-    private var pagePicker: some View {
-        HStack(spacing: 2) {
-            pageButton(.cockpit, symbol: "steeringwheel", label: "Cockpit")
-            pageButton(.data, symbol: "chart.xyaxis.line", label: "Data")
+    /// Two dots, as on the Home Screen, for the dash's two pages; a swipe across the dash
+    /// turns them. Over the slider in portrait and under it in landscape, clear of the
+    /// wheel's hub.
+    private var pageDots: some View {
+        HStack(spacing: 8) {
+            ForEach(PlaybackPage.allCases) { target in
+                Circle()
+                    .fill(Vintage.ivory.opacity(page == target ? 0.95 : 0.35))
+                    .frame(width: 7, height: 7)
+            }
         }
-    }
-
-    private func pageButton(_ target: PlaybackPage, symbol: String, label: String) -> some View {
-        Button {
-            withAnimation { page = target }
-        } label: {
-            Image(systemName: symbol)
-                .font(.body.weight(page == target ? .semibold : .regular))
-                .foregroundStyle(page == target ? Color.primary : Color.secondary)
-                .frame(width: 36, height: 30)
-                .background {
-                    if page == target {
-                        Capsule().fill(Color.primary.opacity(0.18))
-                    }
-                }
-                .contentShape(.rect)
+        .animation(.easeInOut(duration: 0.2), value: page)
+        .accessibilityElement()
+        .accessibilityLabel("Dash")
+        .accessibilityValue(page == .cockpit ? "Cockpit, page 1 of 2" : "Numbers, page 2 of 2")
+        .accessibilityHint("Swipe across the dash to turn the page.")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: withAnimation { page = .data }
+            case .decrement: withAnimation { page = .cockpit }
+            @unknown default: break
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(page == target ? .isSelected : [])
     }
 
     /// The map through the glass, up under the navigation bar.
-    /// `trailingInset` keeps the map buttons clear of the screen's corner, since the pager
-    /// runs out to the screen's edges.
-    private func windscreen(_ sample: TrackTimeline.Sample, trailingInset: CGFloat) -> some View {
+    private func windscreen(_ sample: TrackTimeline.Sample) -> some View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
@@ -283,7 +262,7 @@ private struct DrivePlayback: View {
                 )
                 .ignoresSafeArea(edges: [.top, .horizontal])
             }
-            .overlay(alignment: .bottomTrailing) { mapButtons.padding(.trailing, trailingInset) }
+            .overlay(alignment: .bottomTrailing) { mapButtons }
     }
 
     /// The slider and its buttons in the dark of the footwell, where the wheel fades out:
@@ -296,7 +275,7 @@ private struct DrivePlayback: View {
         return scrubber(sample, compact: compact)
             .frame(maxWidth: compact ? 760 : 620)
             .padding(.horizontal)
-            .padding(.top, compact ? 6 : 10)
+            .padding(.top, compact ? 6 : 4)
             .padding(.bottom, compact ? 4 : 8)
             .frame(maxWidth: .infinity)
             .background {
@@ -339,7 +318,10 @@ private struct DrivePlayback: View {
         if compact {
             HStack(spacing: 12) {
                 playButton(diameter: 38)
-                slider(sample)
+                VStack(spacing: 0) {
+                    slider(sample)
+                    pageDots
+                }
                 position(sample)
                     .fixedSize()
                 axisPicker
@@ -347,6 +329,7 @@ private struct DrivePlayback: View {
             }
         } else {
             VStack(spacing: 6) {
+                pageDots
                 HStack(spacing: 12) {
                     playButton(diameter: 44)
                     slider(sample)

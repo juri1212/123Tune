@@ -105,7 +105,7 @@ nonisolated struct DriveStats: Sendable {
     }
 }
 
-/// The replay's second page: the same moment as the cockpit, as plain numbers. The
+/// The other side of the replay's dash: the same moment as the cockpit, as plain numbers. The
 /// readings at the playhead, the drive's speed and revs plotted with the playhead on
 /// them, and a summary of the whole drive.
 struct DriveDataView: View {
@@ -117,8 +117,8 @@ struct DriveDataView: View {
     let redline: Double
     /// Side by side rather than one column, for landscape.
     let wide: Bool
-    /// Room to leave round the content: the navigation bar, the screen's corners and, in
-    /// landscape, the playback controls laid over the page.
+    /// Room to leave round the content: the screen's corners and, in landscape, the
+    /// playback controls laid over the page.
     var insets = EdgeInsets()
     /// Moves the playhead, in seconds from the start.
     var seek: (TimeInterval) -> Void
@@ -158,17 +158,6 @@ struct DriveDataView: View {
         .contentMargins(.leading, insets.leading, for: .scrollContent)
         .contentMargins(.trailing, insets.trailing, for: .scrollContent)
         .scrollIndicators(.hidden)
-        // The navigation bar can't see this scroll view inside the pager, so it doesn't
-        // shade itself as the numbers scroll under it; this does.
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(.bar)
-                .frame(height: insets.top)
-                .mask {
-                    LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
-                }
-                .allowsHitTesting(false)
-        }
         .background(Color(.systemBackground))
     }
 
