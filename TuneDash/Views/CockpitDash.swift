@@ -349,53 +349,6 @@ private struct DashShell: View {
     }
 }
 
-/// The windscreen frame's chrome side posts, leaning in towards the top, over the view
-/// through the glass.
-struct WindscreenPillars: View {
-    var body: some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height
-            let base = Self.width(for: w)
-            let lean = min(26, w * 0.035)
-            for side in [-1.0, 1.0] {
-                // Measured in from the screen's edge on this side.
-                func point(_ inset: CGFloat, _ y: CGFloat) -> CGPoint {
-                    CGPoint(x: side < 0 ? inset : w - inset, y: y)
-                }
-                var post = Path()
-                post.move(to: point(-1, h))
-                post.addLine(to: point(base, h))
-                post.addLine(to: point(lean + base * 0.7, 0))
-                post.addLine(to: point(lean, 0))
-                post.closeSubpath()
-                var shadow = context
-                shadow.addFilter(.shadow(color: .black.opacity(0.5), radius: 3, x: -side * 1.5, y: 0))
-                shadow.fill(post, with: .linearGradient(
-                    Gradient(stops: [
-                        .init(color: Vintage.chrome(0.25), location: 0),
-                        .init(color: Vintage.chrome(0.95), location: 0.35),
-                        .init(color: Vintage.chrome(0.5), location: 0.6),
-                        .init(color: Vintage.chrome(0.15), location: 1),
-                    ]),
-                    startPoint: point(lean * 0.5, h * 0.5), endPoint: point(lean * 0.5 + base, h * 0.5)
-                ))
-                // Black rubber seal along the glass.
-                var seal = Path()
-                seal.move(to: point(base, h))
-                seal.addLine(to: point(lean + base * 0.7, 0))
-                context.stroke(seal, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// The posts' width at the bottom, for keeping buttons clear of them.
-    static func width(for screenWidth: CGFloat) -> CGFloat {
-        min(16, max(8, screenWidth * 0.028))
-    }
-}
-
 #Preview("Cockpit") {
     let readings = DashReadings(
         rpm: 3150, peakRPM: 4400, speed: 26, voltage: 14.1, temperature: 52, advance: 31.4,
@@ -403,7 +356,6 @@ struct WindscreenPillars: View {
     )
     VStack(spacing: 0) {
         LinearGradient(colors: [Color(red: 0.45, green: 0.6, blue: 0.8), Color(red: 0.75, green: 0.8, blue: 0.7)], startPoint: .top, endPoint: .bottom)
-            .overlay { WindscreenPillars() }
         CockpitDash(
             readings: readings, maxRPM: 6000, redline: 5500, dialName: "TUNEDASH",
             speedUnit: .kilometersPerHour, temperatureUnit: .celsius, paint: .standard, steering: 0,
