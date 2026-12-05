@@ -115,8 +115,9 @@ final class DashboardModel {
     /// No live frame for this long and the ignition counts as idle (engine
     /// off), as in the official app.
     private static let idleAfter: TimeInterval = 2
-    /// How often to ask an idle ignition for battery and temperature.
-    private static let idlePollInterval: TimeInterval = 5
+    /// How often to ask an idle ignition for battery and temperature. The
+    /// official app's replies came every 2 s in a log from a real unit.
+    private static let idlePollInterval: TimeInterval = 2
     /// How long a `v@` reply keeps battery and temperature on the gauges.
     private static let reportLifetime: TimeInterval = 12
 
@@ -467,6 +468,8 @@ private struct TrafficLog {
     private var keepAlives = 0
     private var totalKeepAlives = 0
     private var requests = 0
+    /// Replies to the official app's commands can carry the ignition's PIN.
+    private var foreignReplies = ForeignReplyFilter()
 
     /// Counts a `$` keep-alive. True for the first of the link, which gets logged.
     mutating func sentKeepAlive() -> Bool {
@@ -485,9 +488,14 @@ private struct TrafficLog {
         totalPackets += 1
         bytes += chunk.count
         skipped += newlySkipped
+        let foreign = foreignReplies.command(in: chunk)
         if totalPackets <= Self.packetLimit || DebugLog.logsEveryPacket {
-            let note = newlySkipped > 0 ? ", \(newlySkipped) B not understood" : ""
-            DebugLog.log(.data, "RX \(DebugLog.dump(chunk)) → \(messages) msg\(note)")
+            if let foreign {
+                DebugLog.log(.data, "RX \(chunk.count) B: reply to another app's \(foreign) command, not logged (it can contain the PIN)")
+            } else {
+                let note = newlySkipped > 0 ? ", \(newlySkipped) B not understood" : ""
+                DebugLog.log(.data, "RX \(DebugLog.dump(chunk)) → \(messages) msg\(note)")
+            }
             if totalPackets == Self.packetLimit, !DebugLog.logsEveryPacket {
                 DebugLog.log(.data, "Logged \(Self.packetLimit) packets; from now on a summary every \(Self.summaryInterval) s")
             }

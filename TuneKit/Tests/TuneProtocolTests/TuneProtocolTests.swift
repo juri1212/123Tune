@@ -137,6 +137,80 @@ struct StreamDecoderTests {
     }
 }
 
+/// Captured 2026-12-05 from a 123\TUNE+ with a Raytac module, ignition on and
+/// engine off, while the official app shared the connection.
+struct RealUnitTests {
+    @Test func versionReply() throws {
+        var decoder = TuneStreamDecoder()
+        guard case .version(let report) = decoder.feed(Array("v@\r3A266441-14-60 ".utf8)).first else {
+            Issue.record("expected version report")
+            return
+        }
+        #expect(report.firmware == "41-14-60")
+        #expect(abs(report.voltage - 12.78) < 0.01)
+        #expect(report.temperature == 8)
+        #expect(report.manifoldPressure == 100)
+        #expect(decoder.skippedBytes == 0)
+    }
+
+    /// Curve reads by the official app: no live frame may hide in them.
+    @Test func curveRepliesAreNotLiveData() {
+        var decoder = TuneStreamDecoder()
+        let replies = [
+            "10@\rFF FF 0A 32 14 32 1E 4B 28 6E 3C 82 50 93 64 A5 10629\r",
+            "12@\rFF FF 00 32 41 32 57 00 64 00 C8 00 64 00 C8 00 12552\r",
+            "13@\rFF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF 13FF0\r",
+        ]
+        for reply in replies {
+            #expect(decoder.feed(Array(reply.utf8)).isEmpty)
+        }
+    }
+}
+
+struct ForeignReplyFilterTests {
+    @Test func hidesPINRead() {
+        var filter = ForeignReplyFilter()
+        // Made-up digits; the real reply carries the PIN as ASCII hex pairs.
+        #expect(filter.command(in: Array("11@\rA0 A5 A0 96 FF FF 39 38 37 36 AA 1E 78 11980\r".utf8)) == "11@")
+        #expect(filter.command(in: Array("v@\r3A266441-14-60 ".utf8)) == nil)
+    }
+
+    /// BRSP notifications carry 20 bytes, so a reply arrives in pieces.
+    @Test func hidesTheRestOfASplitReply() {
+        var filter = ForeignReplyFilter()
+        #expect(filter.command(in: Array("11@\rA0 A5 A0 96 FF F".utf8)) == "11@")
+        #expect(filter.command(in: Array("F 39 38 37 36 AA FF ".utf8)) == "11@")
+        #expect(filter.command(in: Array("1E 78 11980\r".utf8)) == "11@")
+        #expect(filter.command(in: LiveFrame(channel: .rpm, value: 0x14).bytes) == nil)
+    }
+
+    @Test func hidesAuthorizationAndWrites() {
+        var filter = ForeignReplyFilter()
+        #expect(filter.command(in: Array("PW9876!\r".utf8)) == "PW")
+        #expect(filter.command(in: Array("39-0A1\r".utf8)) == "write")
+    }
+
+    @Test func letsOwnTrafficThrough() {
+        var filter = ForeignReplyFilter()
+        #expect(filter.command(in: [0x0D]) == nil)
+        #expect(filter.command(in: VersionReport.prefix) == nil)
+        let burst = SimulatedFramesSample.burst
+        #expect(filter.command(in: burst) == nil)
+        // rpm 0 has `@` as its checksum; ended by `\r` it looks like an echo.
+        #expect(filter.command(in: Array("000@\r".utf8)) == nil)
+    }
+}
+
+/// One live-data burst in the real unit's order, ending in the `\r` status frame.
+private enum SimulatedFramesSample {
+    static let burst: [UInt8] = [
+        LiveFrame(channel: .rpm, value: 0x11), LiveFrame(channel: .advance, value: 0x3C),
+        LiveFrame(channel: .manifoldPressure, value: 0x23), LiveFrame(channel: .temperature, value: 0x49),
+        LiveFrame(channel: .tuningMode, value: 0x10), LiveFrame(channel: .coilCurrent, value: 0x1B),
+        LiveFrame(channel: .voltage, value: 0x3F), LiveFrame(channel: .status, value: 0x45),
+    ].flatMap(\.bytes)
+}
+
 struct KeepAliveTests {
     @Test func commandsEndInKeepAlive() {
         #expect(TuneCommand.withKeepAlive(TuneCommand.versionRequest) == Array("v@\r$".utf8))
