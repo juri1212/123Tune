@@ -121,12 +121,17 @@ public enum TuneMessage: Equatable, Sendable {
 /// responses) are skipped and counted.
 public struct TuneStreamDecoder: Sendable {
     public private(set) var skippedBytes = 0
+    /// The frame-shaped bytes the last `feed` skipped (counted in
+    /// `skippedBytes` too). Replies to other apps' commands can end in one,
+    /// such as the `0629\r` closing a curve read.
+    public private(set) var rejectedFrames: [RejectedFrame] = []
     private var buffer: [UInt8] = []
 
     public init() {}
 
     public mutating func feed(_ bytes: some Sequence<UInt8>) -> [TuneMessage] {
         buffer.append(contentsOf: bytes)
+        rejectedFrames.removeAll()
         var messages: [TuneMessage] = []
         var i = 0
 
@@ -148,10 +153,18 @@ public struct TuneStreamDecoder: Sendable {
                 }
             }
 
-            if LiveChannel(rawValue: buffer[i]) != nil {
+            // Every channel is a hex digit, known or not.
+            if Hex.value(of: buffer[i]) != nil {
                 guard remaining >= LiveFrame.length else { break scan }
-                if let frame = LiveFrame(bytes: buffer[i..<i + LiveFrame.length]) {
+                let window = buffer[i..<i + LiveFrame.length]
+                if let frame = LiveFrame(bytes: window) {
                     messages.append(.live(frame))
+                    i += LiveFrame.length
+                    continue
+                }
+                if let rejected = RejectedFrame(bytes: window) {
+                    rejectedFrames.append(rejected)
+                    skippedBytes += LiveFrame.length
                     i += LiveFrame.length
                     continue
                 }
@@ -167,6 +180,7 @@ public struct TuneStreamDecoder: Sendable {
 
     public mutating func reset() {
         buffer.removeAll()
+        rejectedFrames.removeAll()
         skippedBytes = 0
     }
 }

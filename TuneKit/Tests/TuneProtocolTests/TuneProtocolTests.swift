@@ -135,6 +135,71 @@ struct StreamDecoderTests {
         #expect(messages == [.live(temperature), .live(voltage)])
         #expect(decoder.skippedBytes == 3)
     }
+
+    /// `B` 0x8F carries checksum '0' by the official app's formula and 'p' by
+    /// ours. The frame is skipped, but reported with both.
+    @Test func reportsChecksumMismatch() throws {
+        var decoder = TuneStreamDecoder()
+        let rpm = LiveFrame(channel: .rpm, value: 0x14)
+        #expect(decoder.feed(Array("B8F0\r".utf8) + rpm.bytes) == [.live(rpm)])
+        #expect(decoder.rejectedFrames.count == 1)
+        let rejected = try #require(decoder.rejectedFrames.first)
+        #expect(rejected.isKnownChannel)
+        #expect(rejected.channel == "B")
+        #expect(rejected.value == 0x8F)
+        #expect(rejected.expectedChecksum == 0x70)
+        #expect(rejected.officialChecksum == rejected.checksum)
+        #expect(decoder.skippedBytes == 5)
+
+        #expect(decoder.feed(rpm.bytes) == [.live(rpm)])
+        #expect(decoder.rejectedFrames.isEmpty)
+    }
+
+    /// The official app also knows channels 6 to 9 and C to E.
+    @Test func reportsUnknownChannel() throws {
+        var decoder = TuneStreamDecoder()
+        let tuningAdvance = Array("C0Fi ".utf8)
+        #expect(decoder.feed(tuningAdvance.prefix(2)).isEmpty)
+        #expect(decoder.rejectedFrames.isEmpty)
+        #expect(decoder.feed(tuningAdvance.dropFirst(2)).isEmpty)
+        let rejected = try #require(decoder.rejectedFrames.first)
+        #expect(!rejected.isKnownChannel)
+        #expect(rejected.value == 0x0F)
+        #expect(rejected.officialChecksum == rejected.checksum)
+        #expect(rejected.expectedChecksum == rejected.checksum)
+    }
+
+    /// Text that isn't frame-shaped is skipped without a report.
+    @Test func echoesAreNotRejectedFrames() {
+        var decoder = TuneStreamDecoder()
+        _ = decoder.feed(Array("v@\rNA\r\r$".utf8) + LiveFrame(channel: .rpm, value: 0).bytes)
+        #expect(decoder.rejectedFrames.isEmpty)
+    }
+
+    /// Both formulas agree wherever `id + hi + lo` stays within 0x80...0xBF,
+    /// which holds for every value of channels 0 to 3.
+    @Test(arguments: [LiveChannel.rpm, .advance, .manifoldPressure, .temperature])
+    func checksumsAgree(channel: LiveChannel) {
+        let disagreeing = (UInt8.min...UInt8.max).filter { value in
+            let b = LiveFrame(channel: channel, value: value).bytes
+            return LiveFrame.officialChecksum(b[0], b[1], b[2]) != b[3]
+        }
+        #expect(disagreeing.isEmpty)
+    }
+
+    @Test func checksumsDisagreeForImplausibleValues() {
+        func disagreeing(_ channel: LiveChannel) -> [UInt8] {
+            (UInt8.min...UInt8.max).filter { value in
+                let b = LiveFrame(channel: channel, value: value).bytes
+                return LiveFrame.officialChecksum(b[0], b[1], b[2]) != b[3]
+            }
+        }
+        #expect(disagreeing(.tuningMode) == [0xFF])
+        #expect(disagreeing(.coilCurrent) == [0xEF, 0xFE, 0xFF])
+        #expect(disagreeing(.voltage).count == 38)
+        #expect(disagreeing(.voltage).allSatisfy { TuneScale.voltage($0) > 35 })
+        #expect(disagreeing(.status).count == 42)
+    }
 }
 
 /// Captured 2026-12-05 from a 123\TUNE+ with a Raytac module, ignition on and

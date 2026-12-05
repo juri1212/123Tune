@@ -297,7 +297,7 @@ final class DashboardModel {
         case .bytes(let bytes):
             let skippedBefore = decoder.skippedBytes
             let messages = decoder.feed(bytes)
-            traffic.received(bytes, messages: messages.count, skipped: decoder.skippedBytes - skippedBefore)
+            traffic.received(bytes, messages: messages.count, skipped: decoder.skippedBytes - skippedBefore, rejected: decoder.rejectedFrames)
             for message in messages {
                 apply(message)
             }
@@ -470,6 +470,13 @@ private struct TrafficLog {
     private var requests = 0
     /// Replies to the official app's commands can carry the ignition's PIN.
     private var foreignReplies = ForeignReplyFilter()
+    /// Frame-shaped bytes the decoder rejected: each distinct one is logged,
+    /// up to `rejectLimit` per link, and the summaries count them all.
+    static let rejectLimit = 20
+    private var loggedRejects: Set<RejectedFrame> = []
+    private var checksumFailures = 0
+    private var officialChecksumPasses = 0
+    private var unknownChannels: [Character: Int] = [:]
 
     /// Counts a `$` keep-alive. True for the first of the link, which gets logged.
     mutating func sentKeepAlive() -> Bool {
@@ -483,12 +490,15 @@ private struct TrafficLog {
         requests += 1
     }
 
-    mutating func received(_ chunk: [UInt8], messages: Int, skipped newlySkipped: Int) {
+    mutating func received(_ chunk: [UInt8], messages: Int, skipped newlySkipped: Int, rejected: [RejectedFrame]) {
         packets += 1
         totalPackets += 1
         bytes += chunk.count
         skipped += newlySkipped
         let foreign = foreignReplies.command(in: chunk)
+        // Other apps' replies end in frame-shaped checksums (`0629\r`); they
+        // aren't live data, and the PIN read is among them.
+        if foreign == nil { note(rejected) }
         if totalPackets <= Self.packetLimit || DebugLog.logsEveryPacket {
             if let foreign {
                 DebugLog.log(.data, "RX \(chunk.count) B: reply to another app's \(foreign) command, not logged (it can contain the PIN)")
@@ -500,6 +510,37 @@ private struct TrafficLog {
                 DebugLog.log(.data, "Logged \(Self.packetLimit) packets; from now on a summary every \(Self.summaryInterval) s")
             }
         }
+    }
+
+    private mutating func note(_ rejected: [RejectedFrame]) {
+        for frame in rejected {
+            if frame.isKnownChannel {
+                checksumFailures += 1
+                if frame.checksum == frame.officialChecksum { officialChecksumPasses += 1 }
+            } else {
+                unknownChannels[frame.channel, default: 0] += 1
+            }
+            guard loggedRejects.count < Self.rejectLimit, loggedRejects.insert(frame).inserted else { continue }
+            DebugLog.log(.data, Self.describe(frame))
+        }
+    }
+
+    /// A rejected frame with what both checksum formulas give, such as
+    /// `Frame failed the checksum: 5 B  42 38 46 30 0D  |B8F0.|, channel 'B'
+    /// raw 0x8F, checksum '0' 0x30. TuneDash's formula gives 'p' 0x70, the
+    /// official app's '0' 0x30 (match)`.
+    private static func describe(_ frame: RejectedFrame) -> String {
+        func show(_ byte: UInt8) -> String {
+            let char = (0x21...0x7E).contains(byte) ? "'\(Character(Unicode.Scalar(byte)))' " : ""
+            return "\(char)0x\(DebugLog.hex([byte]))"
+        }
+        func result(_ checksum: UInt8) -> String {
+            show(checksum) + (checksum == frame.checksum ? " (match)" : "")
+        }
+        let head = frame.isKnownChannel ? "Frame failed the checksum" : "Frame on unknown channel '\(frame.channel)'"
+        return "\(head): \(DebugLog.dump(frame.bytes)), channel '\(frame.channel)' raw 0x\(DebugLog.hex([frame.value])), "
+            + "checksum \(show(frame.checksum)). TuneDash's formula gives \(result(frame.expectedChecksum)), "
+            + "the official app's \(result(frame.officialChecksum))"
     }
 
     mutating func decoded(_ frame: LiveFrame, live: LiveData) {
@@ -527,6 +568,9 @@ private struct TrafficLog {
             seconds = 0
             keepAlives = 0
             requests = 0
+            checksumFailures = 0
+            officialChecksumPasses = 0
+            unknownChannels = [:]
         }
         guard seconds > 0 || packets > 0 else { return }
         var sent: [String] = []
@@ -542,6 +586,13 @@ private struct TrafficLog {
             .joined(separator: ", ")
         var line = "Last \(seconds) s: \(packets) packets, \(bytes) B, frames: \(counts.isEmpty ? "none" : counts)"
         if skipped > 0 { line += ", \(skipped) B not understood" }
+        if checksumFailures > 0 {
+            line += ", \(checksumFailures) frame\(checksumFailures == 1 ? "" : "s") failed the checksum (\(officialChecksumPasses) pass the official app's)"
+        }
+        if !unknownChannels.isEmpty {
+            let counts = unknownChannels.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
+            line += ", unknown channels: " + counts.joined(separator: ", ")
+        }
         line += sentNote
         if let live {
             let values = LiveChannel.allCases
