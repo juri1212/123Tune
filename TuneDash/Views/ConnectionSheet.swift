@@ -154,7 +154,7 @@ struct ConnectionSheet: View {
         } header: {
             Text("Speed and recordings")
         } footer: {
-            Text("The speed comes from the iPhone's GPS. Record on the dashboard saves the drive as a GPX file: the track, the speed and the ignition's readings. Your location stays on this device. When a recording plays back, you see your car's body colour over the dash.")
+            Text("The speed comes from the iPhone's GPS. Record on the dashboard saves the drive as a GPX file: the track, the speed and the ignition's readings. Recordings stay on your devices, and sync through your iCloud Drive if it's on. When a recording plays back, you see your car's body colour over the dash.")
         }
     }
 

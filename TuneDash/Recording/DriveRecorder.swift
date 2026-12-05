@@ -4,24 +4,48 @@ import Observation
 import TuneProtocol
 import TuneTrack
 
-/// A recording in the Documents folder, finished or still running.
-struct Recording: Identifiable, Equatable {
+/// A recording on this device or in iCloud Drive, finished or still running.
+nonisolated struct Recording: Identifiable, Equatable, Sendable {
+    enum Storage: Equatable {
+        /// In the local Documents folder: still recording, waiting for iCloud,
+        /// or iCloud is off.
+        case device
+        /// In iCloud Drive, and maybe not downloaded to this device yet.
+        case iCloud(downloaded: Bool)
+    }
+
     let url: URL
     let startedAt: Date
-    /// From creating the file to its last write.
+    /// From the start to the file's last write.
     let duration: TimeInterval
     let size: Int64
+    var storage = Storage.device
 
     var id: URL { url }
+    var name: String { url.lastPathComponent }
+    var isDownloaded: Bool { storage != .iCloud(downloaded: false) }
+
+    /// The start comes from the file name when it's one of ours: iCloud
+    /// doesn't always keep the creation date on the other devices.
+    init(url: URL, created: Date?, modified: Date?, size: Int64, storage: Storage = .device) {
+        let modified = modified ?? created ?? .distantPast
+        let start = GPXFile.startDate(fromName: url.lastPathComponent) ?? created ?? modified
+        self.url = url
+        self.startedAt = start
+        self.duration = max(0, modified.timeIntervalSince(start))
+        self.size = size
+        self.storage = storage
+    }
 }
 
 /// Records drives as GPX files: one track point per GPS fix (about once a
 /// second) with speed and course, plus the ignition's readings while live
 /// data is arriving.
 ///
-/// The files go to Documents, which the Files app shows under
+/// The files are written to Documents, which the Files app shows under
 /// On My iPhone › TuneDash. If the app is killed while recording, the next
-/// launch closes the file and keeps every complete point.
+/// launch closes the file and keeps every complete point. Finished
+/// recordings then move to iCloud Drive when it's on (see `RecordingCloud`).
 @Observable
 final class DriveRecorder {
     struct Session: Equatable {
@@ -59,11 +83,18 @@ final class DriveRecorder {
     /// background, starts a new track segment.
     static let segmentGap: TimeInterval = 10
 
+    /// Whether finished recordings go to iCloud Drive.
+    private(set) var usesICloud = false
+
     @ObservationIgnored private var file: GPXFile?
     @ObservationIgnored private var lastFix: CLLocation?
+    @ObservationIgnored private let cloud = RecordingCloud()
 
     init() {
+        cloud.changed = { [weak self] in self?.reload() }
         GPXFile.closeInterrupted { [weak self] in self?.reload() }
+        // Queued after the cleanup above, so only closed files move to iCloud.
+        cloud.start()
     }
 
     /// - Parameters:
@@ -115,7 +146,10 @@ final class DriveRecorder {
             ignitionPoints: session.ignitionPoints
         )
         if summary.isSaved {
-            file.finish { [weak self] in self?.reload() }
+            file.finish { [weak self] in
+                self?.reload()
+                self?.cloud.upload(except: self?.session?.url)
+            }
             DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s: \(summary.points) points, \(summary.ignitionPoints) with ignition data, \(session.segments) segment(s)")
         } else {
             file.discard { [weak self] in self?.reload() }
@@ -127,19 +161,24 @@ final class DriveRecorder {
         return summary
     }
 
+    /// Lists the recordings on this device and in iCloud.
     func reload() {
-        recordings = GPXFile.list()
+        let local = GPXFile.list()
+        // A file that's moving to iCloud can show up in both places for a moment.
+        let localNames = Set(local.map(\.name))
+        recordings = (local + cloud.recordings.filter { !localNames.contains($0.name) })
+            .sorted { $0.startedAt > $1.startedAt }
+        let usesICloud = cloud.folder != nil
+        guard usesICloud != self.usesICloud else { return }
+        self.usesICloud = usesICloud
+        // iCloud just became available: move what was recorded without it.
+        if usesICloud { cloud.upload(except: session?.url) }
     }
 
     func delete(_ recording: Recording) {
         guard recording.url != session?.url else { return }
-        do {
-            try FileManager.default.removeItem(at: recording.url)
-            DebugLog.log(.recording, "Deleted \(recording.url.lastPathComponent)")
-        } catch {
-            DebugLog.log(.recording, "Couldn't delete \(recording.url.lastPathComponent): \(DebugLog.describe(error))")
-        }
-        reload()
+        recordings.removeAll { $0.id == recording.id }
+        GPXFile.delete(recording.url) { [weak self] in self?.reload() }
     }
 }
 
@@ -233,10 +272,7 @@ nonisolated final class GPXFile: @unchecked Sendable {
 
     /// `Drive 2026-12-01 07-55-12.gpx`, in local time, with a number added if taken.
     static func newURL(startingAt date: Date) -> URL {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        let stem = "Drive \(formatter.string(from: date))"
+        let stem = "Drive \(nameFormatter().string(from: date))"
         var url = directory.appending(path: "\(stem).gpx")
         var number = 2
         while FileManager.default.fileExists(atPath: url.path) {
@@ -244,6 +280,20 @@ nonisolated final class GPXFile: @unchecked Sendable {
             number += 1
         }
         return url
+    }
+
+    private static func nameFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        return formatter
+    }
+
+    /// The start of a recording named by `newURL`, such as `Drive 2026-12-01 07-55-12 2.gpx`.
+    static func startDate(fromName name: String) -> Date? {
+        guard name.hasPrefix("Drive "), name.count >= 25 else { return nil }
+        let stamp = name.dropFirst(6).prefix(19)
+        return nameFormatter().date(from: String(stamp))
     }
 
     /// The `.gpx` files in Documents, newest first.
@@ -256,11 +306,8 @@ nonisolated final class GPXFile: @unchecked Sendable {
             .filter { $0.pathExtension.lowercased() == "gpx" }
             .compactMap { url -> Recording? in
                 guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true else { return nil }
-                let modified = values.contentModificationDate ?? .distantPast
-                let created = values.creationDate ?? modified
                 return Recording(
-                    url: url, startedAt: created,
-                    duration: max(0, modified.timeIntervalSince(created)),
+                    url: url, created: values.creationDate, modified: values.contentModificationDate,
                     size: Int64(values.fileSize ?? 0)
                 )
             }
@@ -274,6 +321,65 @@ nonisolated final class GPXFile: @unchecked Sendable {
         queue.async {
             for recording in list() {
                 closeIfInterrupted(recording.url)
+            }
+            Task { @MainActor in done() }
+        }
+    }
+
+    /// Moves the `.gpx` files in Documents, all but `active`, to iCloud Drive's
+    /// `folder`. Queued after the recording's own file work, so only closed
+    /// files move. Then calls `done` on the main actor.
+    static func move(except active: URL?, to folder: URL, then done: @escaping @MainActor @Sendable () -> Void) {
+        queue.async {
+            var moved = 0
+            for recording in list() where recording.url != active {
+                let name = recording.name
+                let target = freeURL(for: name, in: folder)
+                do {
+                    try FileManager.default.setUbiquitous(true, itemAt: recording.url, destinationURL: target)
+                    moved += 1
+                } catch {
+                    log("Couldn't move \(name) to iCloud: \(DebugLog.describe(error))")
+                }
+            }
+            if moved > 0 { log("Moved \(moved) recording(s) to iCloud Drive") }
+            Task { @MainActor in done() }
+        }
+    }
+
+    /// `folder/name`, with a number added if iCloud already has a file of that
+    /// name, on this device or only in the cloud (then shown as `.name.icloud`).
+    private static func freeURL(for name: String, in folder: URL) -> URL {
+        let stem = (name as NSString).deletingPathExtension
+        let pathExtension = (name as NSString).pathExtension
+        var candidate = name
+        var number = 2
+        while FileManager.default.fileExists(atPath: folder.appending(path: candidate).path)
+            || FileManager.default.fileExists(atPath: folder.appending(path: ".\(candidate).icloud").path) {
+            candidate = "\(stem) \(number).\(pathExtension)"
+            number += 1
+        }
+        return folder.appending(path: candidate)
+    }
+
+    /// Removes a recording, local or in iCloud (there from all devices).
+    /// Coordinated, so iCloud learns of it; that can wait on iCloud, so it
+    /// runs off the recording queue. Then calls `done` on the main actor.
+    static func delete(_ url: URL, then done: @escaping @MainActor @Sendable () -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var coordinationError: NSError?
+            var removeError: Error?
+            NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &coordinationError) { url in
+                do {
+                    try FileManager.default.removeItem(at: url)
+                } catch {
+                    removeError = error
+                }
+            }
+            if let error = coordinationError ?? removeError {
+                log("Couldn't delete \(url.lastPathComponent): \(DebugLog.describe(error))")
+            } else {
+                log("Deleted \(url.lastPathComponent)")
             }
             Task { @MainActor in done() }
         }

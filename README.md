@@ -69,7 +69,7 @@ The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tappi
 
 **Record** saves the drive as a GPX file, one track point per GPS fix (about once a second): position, time, speed and course, plus rpm, advance, manifold pressure, temperature, voltage, coil current and tuning mode while live data is arriving. Speed and course use Garmin's TrackPointExtension, so most GPX tools show them; the ignition's readings are in a namespace of their own. [docs/gpx.md](docs/gpx.md) describes the format.
 
-Recordings are in the app's Documents folder. The map button on the dashboard, or *Connection → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
+Recordings are in the app's Documents folder. The map button on the dashboard, or *Connection → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). With iCloud Drive on, finished recordings move to *iCloud Drive › TuneDash* and show up on the user's other devices, so a drive recorded on the iPhone can be watched on the iPad. Recording itself always writes to the device first (see [docs/gpx.md](docs/gpx.md#icloud-drive)). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
 
 ### Playing back a drive
 
@@ -100,6 +100,7 @@ The TCP link to `tune-sim` is for development only. It's compiled only when the 
 One-time setup:
 
 1. **Bundle ID.** Register the app's bundle ID (`com.be4th.TuneDash`) under *Certificates, Identifiers & Profiles → Identifiers*. In a fork, first change `PRODUCT_BUNDLE_IDENTIFIER` (both configurations of the TuneDash target) and `teamID` in `ci/ExportOptions.plist` to your own.
+   - **iCloud.** Recordings sync through iCloud Drive, so the App ID needs the iCloud capability. Under *Identifiers → +*, choose **iCloud Containers** and register `iCloud.com.be4th.TuneDash`. Then open the app's identifier, turn on **iCloud** (choose *Include CloudKit support*, the option that lets you assign containers; the app itself uses only iCloud Documents), and under *Configure* select that container. In a fork, change the container ID in `TuneDash/TuneDash.entitlements` and `TuneDash/Info.plist` too. Profiles made before this don't allow iCloud: make a new one (step 5) and update `APP_STORE_PROFILE`. Debug builds from Xcode set this up by themselves when signing is automatic.
 2. **App record.** In App Store Connect, *Apps → + → New App*, with that bundle ID.
 3. **API key.** In App Store Connect, *Users and Access → Integrations → App Store Connect API → Team Keys*, create a key. You can download the `.p8` file only once. Pick the role:
    - **Admin**: Xcode creates the profile and signs with a cloud-managed distribution certificate, so steps 1–4 are all you need.
@@ -127,7 +128,7 @@ One-time setup:
 
 For external testers (Test Information, Beta App Review notes, App Privacy answers and the *What to Test* text), see [docs/testflight.md](docs/testflight.md).
 
-The archive is built unsigned and signed during export, so the runner needs no development certificate. The app declares `ITSAppUsesNonExemptEncryption = NO` (it uses no encryption beyond what iOS provides), so builds don't wait on the export-compliance question in TestFlight.
+The archive is built unsigned and signed during export, so the runner needs no development certificate. Since export takes the entitlements from the archived app's signature, the workflow first signs the archived app ad hoc with `TuneDash/TuneDash.entitlements`. The app declares `ITSAppUsesNonExemptEncryption = NO` (it uses no encryption beyond what iOS provides), so builds don't wait on the export-compliance question in TestFlight.
 
 ## Debug log
 

@@ -2,7 +2,7 @@
 
 **Record** on the dashboard saves a drive as a [GPX 1.1](https://www.topografix.com/GPX/1/1/) file. Each GPS fix (about one per second) becomes a track point with the position, the GPS speed and the 123\TUNE+'s latest readings. Any GPX tool shows the track. Tools that read Garmin's TrackPointExtension also show the speed. The ignition's readings are in their own namespace, which this page describes.
 
-The files are in the app's Documents folder. Tap one under **Connection → Recordings** (or the map button on the dashboard) to play it back on a map with the dashboard, swipe right to share it, or open the folder in the Files app under *On My iPhone › TuneDash*.
+Recording writes to the app's Documents folder. Tap a recording under **Connection → Recordings** (or the map button on the dashboard) to play it back on a map with the dashboard, swipe right to share it, or open the folder in the Files app under *On My iPhone › TuneDash*. With iCloud Drive on, finished recordings move to iCloud Drive (see [iCloud Drive](#icloud-drive)).
 
 ## Example
 
@@ -76,3 +76,13 @@ The unit sends its channels several times a second. A track point has one value 
 ## Interrupted recordings
 
 The file is written as the drive goes on. If iOS ends the app during a recording, the next launch closes the file after the last complete track point, so the drive up to that point is kept.
+
+## iCloud Drive
+
+When the user is signed in to iCloud and iCloud Drive is on for TuneDash, finished recordings move to the app's iCloud container (`iCloud.com.be4th.TuneDash`), which the Files app shows as *iCloud Drive › TuneDash*. They then show up under **Recordings** on every device with the same Apple Account: record on the iPhone, watch on the iPad.
+
+- A recording in progress is always written locally and moves only once stopped. iCloud doesn't upload a file that grows every second, and the recovery of a cut-off recording still works on the local file.
+- Recordings made while iCloud was off or unavailable move as soon as it's back, at the next launch at the latest. Files copied into *On My iPhone › TuneDash* move the same way.
+- A recording from another device that isn't downloaded yet shows a cloud icon. Opening it downloads it first; sharing works once it's downloaded.
+- Deleting a recording in iCloud deletes it on all devices.
+- Turning iCloud Drive off for TuneDash hides the iCloud recordings from the app; they stay in iCloud Drive. Recordings then stay on the device.
