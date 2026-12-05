@@ -3,15 +3,19 @@ import UIKit
 
 /// A form row that opens the system colour picker when tapped anywhere on it.
 /// SwiftUI's `ColorPicker` only responds to taps on its swatch, unlike the other rows in a `Form`.
+///
+/// `UIColorPickerViewController` has to be presented modally itself, not embedded in a SwiftUI sheet:
+/// its eyedropper dismisses the picker and then presents it again from the same presenter,
+/// which raises an exception when the picker is a child of another view controller.
 struct ColorPickerRow<Label: View>: View {
     let title: String
     @Binding var selection: Color
     @ViewBuilder var label: Label
-    @State private var isPresented = false
+    @State private var presenter = ColorPickerPresenter()
 
     var body: some View {
         Button {
-            isPresented = true
+            presenter.present(title: title, selection: $selection)
         } label: {
             HStack {
                 label
@@ -24,45 +28,57 @@ struct ColorPickerRow<Label: View>: View {
             }
             .contentShape(Rectangle())
         }
-        .sheet(isPresented: $isPresented) {
-            SystemColorPicker(title: title, selection: $selection)
-                .ignoresSafeArea()
-                .presentationDetents([.medium, .large])
-        }
+        .background(PresentationAnchor(presenter: presenter))
     }
 }
 
-private struct SystemColorPicker: UIViewControllerRepresentable {
-    let title: String
-    @Binding var selection: Color
-    @Environment(\.dismiss) private var dismiss
+/// Presents a `UIColorPickerViewController` from the topmost view controller of the row's window.
+private final class ColorPickerPresenter: NSObject, UIColorPickerViewControllerDelegate {
+    weak var anchor: UIView?
+    private var selection: Binding<Color>?
 
-    func makeUIViewController(context: Context) -> UIColorPickerViewController {
+    func present(title: String, selection: Binding<Color>) {
+        var responder: UIResponder? = anchor
+        while let next = responder, !(next is UIViewController) { responder = next.next }
+        guard var top = responder as? UIViewController else { return }
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        guard !(top is UIColorPickerViewController) else { return }
+
+        self.selection = selection
         let picker = UIColorPickerViewController()
         picker.title = title
         picker.supportsAlpha = false
-        picker.selectedColor = UIColor(selection)
-        picker.delegate = context.coordinator
-        return picker
+        picker.selectedColor = UIColor(selection.wrappedValue)
+        picker.delegate = self
+        if let sheet = picker.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+        }
+        top.present(picker, animated: true)
     }
 
-    func updateUIViewController(_ picker: UIColorPickerViewController, context: Context) {
-        context.coordinator.parent = self
+    func colorPickerViewController(_ picker: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+        selection?.wrappedValue = Color(uiColor: color)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+    func colorPickerViewControllerDidFinish(_ picker: UIColorPickerViewController) {
+        selection = nil
+    }
+}
 
-    final class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
-        var parent: SystemColorPicker
+/// An invisible view that gives the presenter access to the row's window.
+private struct PresentationAnchor: UIViewRepresentable {
+    let presenter: ColorPickerPresenter
 
-        init(parent: SystemColorPicker) { self.parent = parent }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        presenter.anchor = view
+        return view
+    }
 
-        func colorPickerViewController(_ picker: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
-            parent.selection = Color(uiColor: color)
-        }
-
-        func colorPickerViewControllerDidFinish(_ picker: UIColorPickerViewController) {
-            parent.dismiss()
-        }
+    func updateUIView(_ view: UIView, context: Context) {
+        presenter.anchor = view
     }
 }
