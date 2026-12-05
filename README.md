@@ -39,6 +39,20 @@ Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simu
 
 While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-` (tuning mode), or `q`, then press return.
 
+Instead of running the scheme in Xcode, you can build the current checkout and launch it in a simulator from the command line (set `SIM` to any device from `xcrun simctl list devices available`):
+
+```sh
+SIM="iPhone 17"
+xcodebuild -project TuneDash.xcodeproj -scheme TuneDash -configuration Debug \
+  -destination "platform=iOS Simulator,name=$SIM" -derivedDataPath build -quiet build &&
+xcrun simctl bootstatus "$SIM" -b >/dev/null &&
+xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/TuneDash.app &&
+xcrun simctl launch "$SIM" com.be4th.TuneDash
+open -a Simulator             # show the simulator window
+```
+
+Run it from the repository root. The build goes to `build/`, which git ignores.
+
 ## On a real iPhone
 
 The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as a real unit (BRSP, or Nordic UART with `--raytac`). Run the app on an iPhone, tap the antenna button and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
