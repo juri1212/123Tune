@@ -60,8 +60,14 @@ enum LinkStatus: Equatable {
 /// Owns the active link, decodes the stream and holds what the dashboard shows.
 /// Also feeds GPS fixes and the live readings to the drive recorder.
 ///
-/// The dashboard only reads data. It sends `\r` and the `v@` version request,
-/// never tuning or curve commands.
+/// The dashboard only reads data. Like the official app it sends `$`
+/// keep-alives, `\r` and the `v@` version request, never tuning or curve
+/// commands.
+///
+/// The ignition seems to stream live frames only while the engine turns.
+/// When the stream stays quiet, the official app asks for `v@`, whose reply
+/// carries battery voltage and temperature; this does the same, every few
+/// seconds.
 @Observable
 final class DashboardModel {
     private(set) var live = LiveData()
@@ -69,8 +75,11 @@ final class DashboardModel {
     private(set) var target: ConnectionTarget?
     private(set) var firmware: String?
     private(set) var peakRPM = 0.0
-    /// True when no RPM frame arrived in the last two seconds.
+    /// True when no live frame arrived in the last two seconds.
     private(set) var isStale = true
+    /// True while the ignition answers `v@` but streams nothing, as it does
+    /// with the engine stopped. Battery and temperature are then current.
+    private(set) var isEngineOff = false
     /// RPM frames received in the last second.
     private(set) var updateRate = 0
     /// The demo engine's road speed in m/s, nil outside demo mode.
@@ -91,11 +100,25 @@ final class DashboardModel {
     @ObservationIgnored private var lastFrameAt: Date?
     @ObservationIgnored private var framesThisSecond = 0
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    @ObservationIgnored private var keepAlive: Task<Void, Never>?
+    @ObservationIgnored private var connectedAt: Date?
+    /// Set while asking a quiet ignition for `v@`, from the first request.
+    @ObservationIgnored private var pollingSince: Date?
+    @ObservationIgnored private var lastVersionRequestAt: Date?
+    @ObservationIgnored private var lastReportAt: Date?
+    @ObservationIgnored private var lastPingAt: Date?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var traffic = TrafficLog()
 
     private static let savedTargetKey = "connection.target"
+    /// No live frame for this long and the ignition counts as idle (engine
+    /// off), as in the official app.
+    private static let idleAfter: TimeInterval = 2
+    /// How often to ask an idle ignition for battery and temperature.
+    private static let idlePollInterval: TimeInterval = 5
+    /// How long a `v@` reply keeps battery and temperature on the gauges.
+    private static let reportLifetime: TimeInterval = 12
 
     /// Starts the heartbeat and reconnects to the last device. Debug builds in
     /// the iOS Simulator go straight to tune-sim on localhost.
@@ -253,6 +276,7 @@ final class DashboardModel {
     private func closeLink() {
         retry?.cancel()
         retry = nil
+        stopKeepAlive()
         link?.onEvent = nil
         (link as? DemoLink)?.onSpeed = nil
         link?.close()
@@ -262,11 +286,13 @@ final class DashboardModel {
     private func handle(_ event: LinkEvent) {
         switch event {
         case .connected(let peer):
-            DebugLog.log(.link, "Link up (\(peer)) on attempt \(attempt). Sending wake and version request")
+            DebugLog.log(.link, "Link up (\(peer)) on attempt \(attempt). Sending keep-alive and wake, as the official app does")
             attempt = 0
             status = .connected
+            connectedAt = .now
+            ping()
             send(TuneCommand.wake)
-            send(TuneCommand.versionRequest)
+            startKeepAlive()
         case .bytes(let bytes):
             let skippedBefore = decoder.skippedBytes
             let messages = decoder.feed(bytes)
@@ -274,19 +300,67 @@ final class DashboardModel {
             for message in messages {
                 apply(message)
             }
+            // The official app answers every `\r` of the running stream with a
+            // keep-alive. At most one per 0.1 s here, so writes can't pile up.
+            if !isStale, bytes.contains(0x0D), lastPingAt.map({ Date.now.timeIntervalSince($0) >= 0.1 }) ?? true {
+                ping()
+            }
         case .closed(let reason):
+            stopKeepAlive()
             traffic.flush()
             DebugLog.log(.link, "Link closed: \(reason ?? "no reason"). Retrying in 2 s")
             link = nil
             isStale = true
+            resetIdleState()
             status = .retrying(reason ?? "Connection lost")
             scheduleRetry()
         }
     }
 
-    private func send(_ bytes: [UInt8]) {
-        DebugLog.log(.data, "TX \(DebugLog.dump(bytes))")
+    private func send(_ bytes: [UInt8], quietly: Bool = false) {
+        if !quietly { DebugLog.log(.data, "TX \(DebugLog.dump(bytes))") }
         link?.send(bytes)
+    }
+
+    /// Sends a `$` keep-alive. Only the first of a link goes into the log;
+    /// the traffic summaries count the rest.
+    private func ping() {
+        guard status == .connected, link != nil else { return }
+        lastPingAt = .now
+        send([TuneCommand.keepAlive], quietly: !traffic.sentKeepAlive())
+    }
+
+    /// Pings every 1.65 s while the link is up, like the official app.
+    private func startKeepAlive() {
+        keepAlive?.cancel()
+        keepAlive = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(TuneCommand.keepAliveInterval))
+                guard !Task.isCancelled else { return }
+                self?.ping()
+            }
+        }
+    }
+
+    private func stopKeepAlive() {
+        keepAlive?.cancel()
+        keepAlive = nil
+    }
+
+    /// Asks a quiet ignition for `v@` every few seconds. The reply carries
+    /// battery voltage and temperature, which the stream only sends while the
+    /// engine turns. The first request of a quiet spell is logged.
+    private func pollIfIdle(at now: Date) {
+        guard isStale, let connectedAt, now.timeIntervalSince(connectedAt) >= Self.idleAfter else { return }
+        if let last = lastVersionRequestAt, now.timeIntervalSince(last) < Self.idlePollInterval { return }
+        let first = pollingSince == nil
+        if first {
+            pollingSince = now
+            DebugLog.log(.data, "No live data: the engine is probably off. Asking for battery and temperature (v@) every \(Int(Self.idlePollInterval)) s")
+        }
+        lastVersionRequestAt = now
+        traffic.sentRequest()
+        send(TuneCommand.withKeepAlive(TuneCommand.versionRequest), quietly: !first)
     }
 
     private func apply(_ message: TuneMessage) {
@@ -294,18 +368,28 @@ final class DashboardModel {
         case .live(let frame):
             live.apply(frame)
             traffic.decoded(frame, live: live)
-            guard frame.channel == .rpm, let rpm = live.rpm else { return }
             lastFrameAt = .now
-            framesThisSecond += 1
             if isStale {
                 isStale = false
-                DebugLog.log(.data, "RPM data arriving")
+                isEngineOff = false
+                pollingSince = nil
+                DebugLog.log(.data, "Live data arriving")
             }
+            guard frame.channel == .rpm, let rpm = live.rpm else { return }
+            framesThisSecond += 1
             if rpm > peakRPM { peakRPM = rpm }
         case .version(let report):
-            let readings = String(format: "%.1f V, %.0f °C, %.0f kPa", report.voltage, report.temperature, report.manifoldPressure)
-            DebugLog.log(.data, "Version report: firmware \"\(report.firmware)\", \(readings)")
+            // Logged once per quiet spell; the gauges show the rest.
+            if !isEngineOff || report.firmware != firmware {
+                let readings = String(format: "%.1f V, %.0f °C, %.0f kPa", report.voltage, report.temperature, report.manifoldPressure)
+                DebugLog.log(.data, "Version report: firmware \"\(report.firmware)\", \(readings)")
+            }
             firmware = report.firmware
+            live.voltage = report.voltage
+            live.temperature = report.temperature
+            live.manifoldPressure = report.manifoldPressure
+            lastReportAt = .now
+            if isStale { isEngineOff = true }
         }
     }
 
@@ -322,12 +406,16 @@ final class DashboardModel {
         location.expireStale()
         updateRate = framesThisSecond
         framesThisSecond = 0
-        let stale = lastFrameAt.map { Date.now.timeIntervalSince($0) > 2 } ?? true
+        let now = Date.now
+        let stale = lastFrameAt.map { now.timeIntervalSince($0) > Self.idleAfter } ?? true
         if stale != isStale {
             isStale = stale
-            if stale, status == .connected { DebugLog.log(.data, "No RPM frame for 2 s") }
+            if stale, status == .connected { DebugLog.log(.data, "No live frame for \(Int(Self.idleAfter)) s") }
         }
-        if status == .connected { traffic.tick(live: live) }
+        guard status == .connected else { return }
+        pollIfIdle(at: now)
+        isEngineOff = isStale && lastReportAt.map { now.timeIntervalSince($0) < Self.reportLifetime } == true
+        traffic.tick(live: live)
     }
 
     private func clearReadings() {
@@ -336,7 +424,19 @@ final class DashboardModel {
         peakRPM = 0
         isStale = true
         lastFrameAt = nil
+        resetIdleState()
         demoSpeed = nil
+    }
+
+    /// Forgets the link's timing, so a new link starts over: keep-alives,
+    /// idle detection and how recent the last `v@` reply is.
+    private func resetIdleState() {
+        isEngineOff = false
+        connectedAt = nil
+        pollingSince = nil
+        lastVersionRequestAt = nil
+        lastReportAt = nil
+        lastPingAt = nil
     }
 
     private static var savedTarget: ConnectionTarget? {
@@ -364,6 +464,21 @@ private struct TrafficLog {
     private var seconds = 0
     private var totalPackets = 0
     private var seenChannels: Set<LiveChannel> = []
+    private var keepAlives = 0
+    private var totalKeepAlives = 0
+    private var requests = 0
+
+    /// Counts a `$` keep-alive. True for the first of the link, which gets logged.
+    mutating func sentKeepAlive() -> Bool {
+        keepAlives += 1
+        totalKeepAlives += 1
+        return totalKeepAlives == 1
+    }
+
+    /// Counts a `v@` request.
+    mutating func sentRequest() {
+        requests += 1
+    }
 
     mutating func received(_ chunk: [UInt8], messages: Int, skipped newlySkipped: Int) {
         packets += 1
@@ -402,10 +517,16 @@ private struct TrafficLog {
             skipped = 0
             frames = [:]
             seconds = 0
+            keepAlives = 0
+            requests = 0
         }
         guard seconds > 0 || packets > 0 else { return }
+        var sent: [String] = []
+        if keepAlives > 0 { sent.append("\(keepAlives) keep-alive\(keepAlives == 1 ? "" : "s")") }
+        if requests > 0 { sent.append("\(requests) v@ request\(requests == 1 ? "" : "s")") }
+        let sentNote = sent.isEmpty ? "" : " (sent \(sent.joined(separator: ", ")))"
         guard packets > 0 else {
-            DebugLog.log(.data, "Last \(seconds) s: nothing received")
+            DebugLog.log(.data, "Last \(seconds) s: nothing received\(sentNote)")
             return
         }
         let counts = LiveChannel.allCases
@@ -413,6 +534,7 @@ private struct TrafficLog {
             .joined(separator: ", ")
         var line = "Last \(seconds) s: \(packets) packets, \(bytes) B, frames: \(counts.isEmpty ? "none" : counts)"
         if skipped > 0 { line += ", \(skipped) B not understood" }
+        line += sentNote
         if let live {
             let values = LiveChannel.allCases
                 .filter { $0 != .status && frames[$0] != nil }

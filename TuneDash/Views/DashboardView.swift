@@ -141,6 +141,7 @@ struct DashboardView: View {
                 status: model.status,
                 target: model.target,
                 isStale: model.isStale,
+                isEngineOff: model.isEngineOff,
                 updateRate: model.updateRate,
                 firmware: model.firmware
             )
@@ -246,10 +247,13 @@ struct DashboardView: View {
     private var instruments: some View {
         let live = model.live
         // Without fresh data the needles drop to their stops, like the rev counter.
-        func reading(_ value: Double?) -> Double? { model.isStale ? nil : value }
+        // With the engine off the ignition still reports temperature and battery.
+        func reading(_ value: Double?, whileEngineOff: Bool = false) -> Double? {
+            !model.isStale || (whileEngineOff && model.isEngineOff) ? value : nil
+        }
         return HStack(spacing: 12) {
-            SmallGauge.temperature(celsius: reading(live.temperature), unit: temperatureUnit)
-            SmallGauge.battery(volts: reading(live.voltage))
+            SmallGauge.temperature(celsius: reading(live.temperature, whileEngineOff: true), unit: temperatureUnit)
+            SmallGauge.battery(volts: reading(live.voltage, whileEngineOff: true))
             SmallGauge.advance(degrees: reading(live.advance))
         }
         .frame(maxWidth: 480)

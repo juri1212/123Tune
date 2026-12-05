@@ -99,6 +99,48 @@ struct StreamDecoderTests {
         let encoded = VersionReport.encode(voltage: report.voltage, temperature: 43, manifoldPressure: 116, firmware: "41-10-45")
         #expect(encoded == captured)
     }
+
+    /// The official app reads the first 11 characters and ignores the rest,
+    /// so a longer reply from newer firmware still counts.
+    @Test func longerVersionResponse() throws {
+        var decoder = TuneStreamDecoder()
+        let reply = Array("v@\r3A494A41-20-45-07 ".utf8)
+        let messages = decoder.feed(reply.prefix(7))
+        #expect(messages.isEmpty)
+        guard case .version(let report) = decoder.feed(reply.dropFirst(7)).first else {
+            Issue.record("expected version report")
+            return
+        }
+        #expect(report.firmware == "41-20-45-07")
+        #expect(abs(report.voltage - 12.78) < 0.01)
+        #expect(report.temperature == 43)
+        #expect(decoder.skippedBytes == 0)
+    }
+
+    /// An echo without a report ("not authorized" here) mustn't swallow the
+    /// live data that follows.
+    @Test func echoWithoutReport() {
+        var decoder = TuneStreamDecoder()
+        let rpm = LiveFrame(channel: .rpm, value: 0x14)
+        let messages = decoder.feed(Array("v@\rNA\r".utf8) + rpm.bytes)
+        #expect(messages == [.live(rpm)])
+        #expect(decoder.skippedBytes == 6)
+    }
+
+    @Test func echoFollowedByLiveData() {
+        var decoder = TuneStreamDecoder()
+        let temperature = LiveFrame(channel: .temperature, value: 0x49)
+        let voltage = LiveFrame(channel: .voltage, value: 0x39)
+        let messages = decoder.feed(VersionReport.prefix + temperature.bytes + voltage.bytes)
+        #expect(messages == [.live(temperature), .live(voltage)])
+        #expect(decoder.skippedBytes == 3)
+    }
+}
+
+struct KeepAliveTests {
+    @Test func commandsEndInKeepAlive() {
+        #expect(TuneCommand.withKeepAlive(TuneCommand.versionRequest) == Array("v@\r$".utf8))
+    }
 }
 
 /// Layout from the official app's parser: company ID (little-endian), a byte
