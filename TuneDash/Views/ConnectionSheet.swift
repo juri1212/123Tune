@@ -148,7 +148,7 @@ struct ConnectionSheet: View {
                     Label("Recordings", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
             }
-            ColorPicker(selection: Binding(get: { bodyColour.color }, set: { bodyColour = BodyColour($0) }), supportsOpacity: false) {
+            ColorPickerRow(title: "Body colour", selection: Binding(get: { bodyColour.color }, set: { bodyColour = BodyColour($0) })) {
                 Label("Body colour", systemImage: "car.side")
             }
         } header: {
