@@ -112,6 +112,7 @@ private struct DrivePlayback: View {
     @AppStorage(BodyColour.storageKey) private var bodyColour = BodyColour.standard
     @AppStorage("playback.axis") private var axis = Axis.time
     @AppStorage("playback.rate") private var rate = 10.0
+    @AppStorage("playback.satellite") private var satellite = false
 
     /// Seconds since the drive's first point.
     @State private var elapsed: TimeInterval = 0
@@ -169,7 +170,8 @@ private struct DrivePlayback: View {
                     course: sample.course,
                     heading: (sample.speed ?? 0) > 1.5 ? sample.course : nil,
                     following: $following,
-                    showAllRequest: showAllRequest
+                    showAllRequest: showAllRequest,
+                    satellite: satellite
                 )
                 .overlay { WindscreenPillars() }
                 .ignoresSafeArea(edges: [.top, .horizontal])
@@ -356,9 +358,14 @@ private struct DrivePlayback: View {
 
     // MARK: - Map
 
-    /// Between the driver's view and the whole route from above.
+    /// Between the driver's view and the whole route from above, and the map or satellite
+    /// imagery under either.
     private var mapButtons: some View {
         HStack(spacing: 10) {
+            mapButton("globe.europe.africa.fill", label: "Satellite", isOn: satellite) {
+                satellite.toggle()
+            }
+            .padding(.trailing, 8)
             mapButton("steeringwheel", label: "Driver's view", isOn: following) {
                 following = true
             }
