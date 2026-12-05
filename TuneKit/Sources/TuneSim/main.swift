@@ -1,4 +1,5 @@
 import Foundation
+import TuneEngine
 import TuneProtocol
 
 // tune-sim: a 123\TUNE+ simulator for macOS.

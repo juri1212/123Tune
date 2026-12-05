@@ -48,7 +48,7 @@ struct DashboardView: View {
             // narrower than an iPad screen, so centre it.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(background)
+        .background(DashBackground())
         .sheet(isPresented: $showingConnection) {
             ConnectionSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
         }
@@ -67,10 +67,12 @@ struct DashboardView: View {
                 finishedRecording = model.stopRecording()
             }
         } message: {
-            Text("The drive is saved as a GPX file.")
+            Text(model.recorder.session?.isDemo == true
+                ? "The demo saves a sample drive as a GPX file."
+                : "The drive is saved as a GPX file.")
         }
         .alert(
-            finishedRecording?.isSaved == false ? "Nothing recorded" : "Drive saved",
+            alertTitle(finishedRecording),
             isPresented: Binding(get: { finishedRecording != nil }, set: { if !$0 { finishedRecording = nil } }),
             presenting: finishedRecording
         ) { summary in
@@ -88,11 +90,6 @@ struct DashboardView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("To show your speed and record drives, TuneDash needs your precise location. Turn on Location and Precise Location in Settings.")
-        }
-        .task { model.start() }
-        .onChange(of: model.keepsScreenOn) {
-            // Keep the screen on while it works as a dash display or records a drive.
-            UIApplication.shared.isIdleTimerDisabled = model.keepsScreenOn
         }
     }
 
@@ -112,7 +109,7 @@ struct DashboardView: View {
             onRecordTap: {
                 if model.recorder.isRecording {
                     confirmingStop = true
-                } else if model.location.access == .denied || model.location.access == .approximate {
+                } else if !model.isDemo, model.location.access == .denied || model.location.access == .approximate {
                     showingLocationOff = true
                 } else {
                     model.startRecording()
@@ -122,6 +119,11 @@ struct DashboardView: View {
         .frame(maxWidth: 480)
     }
 
+    private func alertTitle(_ summary: DriveRecorder.Summary?) -> String {
+        if summary?.isDemo == true { return "Demo drive saved" }
+        return summary?.isSaved == false ? "Nothing recorded" : "Drive saved"
+    }
+
     private func summaryText(_ summary: DriveRecorder.Summary) -> String {
         guard summary.isSaved else {
             return "No GPS fix arrived while recording, so no file was kept. Try again outdoors, with a clear view of the sky."
@@ -129,7 +131,9 @@ struct DashboardView: View {
         let minutes = Duration.seconds(summary.duration.rounded())
             .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         var text = "\(minutes), \(speedUnit.distance(meters: summary.distance)), \(summary.points) points"
-        if summary.ignitionPoints == 0 {
+        if summary.isDemo {
+            text = "A sample drive up the Kesselberg hairpins with simulated readings, the same in every demo: \(text)"
+        } else if summary.ignitionPoints == 0 {
             text += ", without ignition data"
         } else if summary.ignitionPoints < summary.points {
             text += ", \(summary.ignitionPoints) of them with ignition data"
@@ -237,14 +241,6 @@ struct DashboardView: View {
             SmallGauge.advance(degrees: reading(live.advance))
         }
         .frame(maxWidth: 480)
-    }
-
-    private var background: some View {
-        RadialGradient(
-            colors: [Color(red: 0.09, green: 0.09, blue: 0.11), Color(red: 0.02, green: 0.02, blue: 0.03)],
-            center: .center, startRadius: 0, endRadius: 700
-        )
-        .ignoresSafeArea()
     }
 }
 

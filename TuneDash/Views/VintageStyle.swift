@@ -202,14 +202,39 @@ struct Jewel: View {
     }
 }
 
-/// Bordered button styled as a cream-ringed black plate with cream lettering.
+/// Bordered button styled as a cream-ringed black plate with cream lettering. A
+/// `prominent` one is a cream plate with dark lettering, for the main action.
 struct TrimButtonStyle: ButtonStyle {
+    var prominent = false
+
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(Vintage.ivory)
+        let label = configuration.label
             .padding(.vertical, 12)
             .padding(.horizontal, 20)
-            .trimPlate(Capsule())
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        if prominent {
+            label
+                .foregroundStyle(Vintage.ink)
+                .background(Capsule().fill(LinearGradient(colors: [Vintage.cream(1), Vintage.cream(0.62)], startPoint: .top, endPoint: .bottom)))
+                .overlay(Capsule().strokeBorder(Color.black.opacity(0.45), lineWidth: 1))
+                .shadow(color: Vintage.cream(0.8).opacity(0.25), radius: 10)
+                .opacity(configuration.isPressed ? 0.75 : 1)
+        } else {
+            label
+                .foregroundStyle(Vintage.ivory)
+                .trimPlate(Capsule())
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
+}
+
+/// The near-black behind the dashboard and the launch screen, a little lighter in the middle.
+struct DashBackground: View {
+    var body: some View {
+        RadialGradient(
+            colors: [Color(red: 0.09, green: 0.09, blue: 0.11), Color(red: 0.02, green: 0.02, blue: 0.03)],
+            center: .center, startRadius: 0, endRadius: 700
+        )
+        .ignoresSafeArea()
     }
 }

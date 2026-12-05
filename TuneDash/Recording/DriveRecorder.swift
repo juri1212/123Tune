@@ -46,10 +46,14 @@ nonisolated struct Recording: Identifiable, Equatable, Sendable {
 /// On My iPhone › TuneDash. If the app is killed while recording, the next
 /// launch closes the file and keeps every complete point. Finished
 /// recordings then move to iCloud Drive when it's on (see `RecordingCloud`).
+///
+/// In demo mode nothing is recorded: stopping saves a sample drive that comes
+/// with the app (see `startDemo`).
 @Observable
 final class DriveRecorder {
     struct Session: Equatable {
-        let url: URL
+        /// Nil for a demo recording, whose file is only written when it stops.
+        let url: URL?
         let startedAt: Date
         /// Track points written so far.
         var points = 0
@@ -58,6 +62,7 @@ final class DriveRecorder {
         /// Meters along the track, without the gaps between segments.
         var distance = 0.0
         var segments = 1
+        var isDemo = false
     }
 
     struct Summary: Equatable {
@@ -66,6 +71,8 @@ final class DriveRecorder {
         let distance: Double
         let points: Int
         let ignitionPoints: Int
+        /// The sample drive, saved by a demo recording.
+        var isDemo = false
 
         /// A recording without a single GPS fix isn't kept.
         var isSaved: Bool { points > 0 }
@@ -89,6 +96,7 @@ final class DriveRecorder {
     @ObservationIgnored private var file: GPXFile?
     @ObservationIgnored private var lastFix: CLLocation?
     @ObservationIgnored private let cloud = RecordingCloud()
+    @ObservationIgnored private var demoCreator = ""
 
     init() {
         cloud.changed = { [weak self] in self?.reload() }
@@ -110,6 +118,16 @@ final class DriveRecorder {
         session = Session(url: url, startedAt: now)
         lastFix = nil
         DebugLog.log(.recording, "Recording started: \(url.lastPathComponent)")
+    }
+
+    /// Starts a demo recording, for trying TuneDash without a car or GPS:
+    /// nothing is recorded, and stopping saves the sample drive that comes
+    /// with the app, timed to end at that moment.
+    func startDemo(creator: String) {
+        guard session == nil else { return }
+        demoCreator = creator
+        session = Session(url: nil, startedAt: .now, isDemo: true)
+        DebugLog.log(.recording, "Demo recording started")
     }
 
     /// Adds a fix to the track. `ignition` is nil when no live data is arriving.
@@ -135,11 +153,17 @@ final class DriveRecorder {
         self.session = session
     }
 
-    /// Closes the file, or removes it if no fix arrived.
+    /// Closes the file, or removes it if no fix arrived. A demo recording
+    /// saves the sample drive.
     func stop() -> Summary? {
-        guard let session, let file else { return nil }
+        guard let session else { return nil }
+        if session.isDemo {
+            self.session = nil
+            return saveDemoDrive()
+        }
+        guard let file, let url = session.url else { return nil }
         let summary = Summary(
-            fileName: session.url.lastPathComponent,
+            fileName: url.lastPathComponent,
             duration: Date.now.timeIntervalSince(session.startedAt),
             distance: session.distance,
             points: session.points,
@@ -173,6 +197,56 @@ final class DriveRecorder {
         self.usesICloud = usesICloud
         // iCloud just became available: move what was recorded without it.
         if usesICloud { cloud.upload(except: session?.url) }
+    }
+
+    /// Writes the sample drive with its times moved to end now, as if it had
+    /// just been recorded.
+    private func saveDemoDrive() -> Summary? {
+        let points: [TrackPoint]
+        do {
+            guard let template = Bundle.main.url(forResource: "DemoDrive", withExtension: "gpx") else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            points = try GPX.read(contentsOf: template).segments.flatMap { $0 }
+        } catch {
+            DebugLog.log(.recording, "Couldn't read the demo drive: \(DebugLog.describe(error))")
+            return nil
+        }
+        guard let first = points.first, let last = points.last else { return nil }
+        let shift = Date.now.timeIntervalSince(last.time)
+        let start = first.time.addingTimeInterval(shift)
+        var text = GPX.header(
+            creator: demoCreator,
+            name: "Demo drive " + start.formatted(date: .abbreviated, time: .shortened),
+            source: "TuneDash demo: a sample drive with simulated speed and ignition data. Route © OpenStreetMap contributors",
+            time: start
+        )
+        var distance = 0.0
+        var previous: CLLocation?
+        for var point in points {
+            point.time.addTimeInterval(shift)
+            text += GPX.point(point)
+            let location = CLLocation(latitude: point.latitude, longitude: point.longitude)
+            distance += previous.map { location.distance(from: $0) } ?? 0
+            previous = location
+        }
+        text += GPX.footer
+
+        let url = GPXFile.newURL(startingAt: start)
+        GPXFile.write(text, to: url, created: start) { [weak self] in
+            self?.reload()
+            self?.cloud.upload(except: self?.session?.url)
+        }
+        let summary = Summary(
+            fileName: url.lastPathComponent,
+            duration: last.time.timeIntervalSince(first.time),
+            distance: distance,
+            points: points.count,
+            ignitionPoints: points.count { $0.ignition != nil },
+            isDemo: true
+        )
+        DebugLog.log(.recording, "Demo recording stopped, saved the sample drive as \(summary.fileName)")
+        return summary
     }
 
     func delete(_ recording: Recording) {
@@ -255,6 +329,22 @@ nonisolated final class GPXFile: @unchecked Sendable {
                     Self.log("Closing \(self.url.lastPathComponent) failed: \(DebugLog.describe(error))")
                 }
                 self.handle = nil
+            }
+            Task { @MainActor in done() }
+        }
+    }
+
+    /// Writes a whole recording at once, dated from `created` to now, then
+    /// calls `done` on the main actor.
+    static func write(_ text: String, to url: URL, created: Date, then done: @escaping @MainActor @Sendable () -> Void) {
+        queue.async {
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try Data(text.utf8).write(to: url, options: .withoutOverwriting)
+                // The list takes the drive's start and length from these dates.
+                try FileManager.default.setAttributes([.creationDate: created, .modificationDate: Date.now], ofItemAtPath: url.path)
+            } catch {
+                log("Couldn't write \(url.lastPathComponent): \(DebugLog.describe(error))")
             }
             Task { @MainActor in done() }
         }

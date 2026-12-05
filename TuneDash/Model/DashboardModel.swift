@@ -10,6 +10,9 @@ enum ConnectionTarget: Codable, Equatable {
     case simulator(host: String, port: UInt16)
     #endif
     case bluetooth(id: UUID, name: String)
+    /// The simulated engine of demo mode. Never saved, so the next launch
+    /// goes back to the saved unit.
+    case demo
 
     #if TCP_LINK
     static let defaultSimulator = ConnectionTarget.simulator(host: "localhost", port: 12300)
@@ -21,6 +24,7 @@ enum ConnectionTarget: Codable, Equatable {
         case .simulator: "Simulator"
         #endif
         case .bluetooth(_, let name): name
+        case .demo: "Demo"
         }
     }
 
@@ -30,6 +34,7 @@ enum ConnectionTarget: Codable, Equatable {
         case .simulator(let host, let port): "\(host):\(port)"
         #endif
         case .bluetooth: "Bluetooth"
+        case .demo: "Simulated engine"
         }
     }
 
@@ -39,6 +44,7 @@ enum ConnectionTarget: Codable, Equatable {
         case .simulator(let host, let port): "tune-sim at \(host):\(port)"
         #endif
         case .bluetooth(let id, let name): "\(name) over Bluetooth (\(id))"
+        case .demo: "the demo engine"
         }
     }
 }
@@ -74,6 +80,9 @@ final class DashboardModel {
 
     /// While connected or recording, the screen stays on.
     var keepsScreenOn: Bool { status == .connected || recorder.isRecording }
+
+    /// True while the gauges show the simulated engine instead of a car.
+    var isDemo: Bool { target == .demo }
 
     @ObservationIgnored private var link: TuneLink?
     @ObservationIgnored private var decoder = TuneStreamDecoder()
@@ -114,10 +123,11 @@ final class DashboardModel {
 
     func connect(to target: ConnectionTarget) {
         DebugLog.log(.link, "Connect to \(target.logDescription)")
+        if target != .demo { stopDemoRecording() }
         attempt = 0
         closeLink()
         self.target = target
-        Self.savedTarget = target
+        if target != .demo { Self.savedTarget = target }
         clearReadings()
         status = .connecting
         openLink()
@@ -132,13 +142,37 @@ final class DashboardModel {
         clearReadings()
     }
 
+    /// Shows the simulated engine. The saved unit stays saved.
+    func startDemo() {
+        connect(to: .demo)
+    }
+
+    /// Stops the simulated engine and goes back to the saved unit, if there is one.
+    func endDemo() {
+        guard isDemo else { return }
+        DebugLog.log(.link, "Demo ended")
+        stopDemoRecording()
+        closeLink()
+        target = nil
+        status = .disconnected
+        clearReadings()
+        if let saved = Self.savedTarget {
+            connect(to: saved)
+        }
+    }
+
     func resetPeak() {
         peakRPM = isStale ? 0 : (live.rpm ?? 0)
     }
 
     /// Starts a GPX recording, asking for location access first if needed.
     /// The recording keeps its GPS fixes while the user is in another app.
+    /// In demo mode it records nothing, and saves a sample drive when it stops.
     func startRecording() {
+        guard !isDemo else {
+            recorder.startDemo(creator: Self.appVersion)
+            return
+        }
         location.requestAccess()
         location.keepsRunningInBackground(true)
         recorder.start(creator: Self.appVersion, source: recordingSource)
@@ -149,10 +183,17 @@ final class DashboardModel {
         return recorder.stop()
     }
 
+    /// A demo recording ends with the demo, and saves the sample drive.
+    private func stopDemoRecording() {
+        guard recorder.session?.isDemo == true else { return }
+        _ = recorder.stop()
+    }
+
     private func record(_ fix: CLLocation) {
         guard recorder.isRecording else { return }
-        // Stale readings would put an old rpm on a new position.
-        recorder.add(fix, ignition: isStale ? nil : live)
+        // Stale readings would put an old rpm on a new position, and the demo
+        // engine's on a real drive would pass for the car's.
+        recorder.add(fix, ignition: isStale || isDemo ? nil : live)
     }
 
     /// For the track's `src`: `iPhone GPS, 123\TUNE+ firmware 41-10-45`.
@@ -181,6 +222,7 @@ final class DashboardModel {
         case .simulator(let host, let port): TCPLink(host: host, port: port)
         #endif
         case .bluetooth(let id, let name): bluetooth.makeLink(id: id, name: name)
+        case .demo: DemoLink()
         }
         link.onEvent = { [weak self] event in self?.handle(event) }
         self.link = link

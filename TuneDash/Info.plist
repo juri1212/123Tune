@@ -24,5 +24,14 @@
 			<string>None</string>
 		</dict>
 	</dict>
+	<!-- The system launch screen: the dashboard's near-black, so the app doesn't open on a white flash. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+	<!-- Light status bar on that dark launch screen. Once running, SwiftUI's dark scheme decides. -->
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
 </dict>
 </plist>

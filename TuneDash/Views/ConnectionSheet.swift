@@ -40,6 +40,8 @@ struct ConnectionSheet: View {
                 simulatorSection
                 #endif
 
+                demoSection
+
                 Section {
                     Stepper(value: $maxRPM, in: 4000...12000, step: 1000) {
                         LabeledContent("Scale", value: "\(Int(maxRPM)) rpm")
@@ -75,7 +77,7 @@ struct ConnectionSheet: View {
                     }
                 }
 
-                if model.target != nil {
+                if model.target != nil, !model.isDemo {
                     Section {
                         Button("Disconnect", role: .destructive) {
                             model.disconnect()
@@ -104,6 +106,32 @@ struct ConnectionSheet: View {
             }
             .onDisappear {
                 model.bluetooth.stopScan()
+            }
+        }
+    }
+
+    private var demoSection: some View {
+        Section {
+            if model.isDemo {
+                Button("End demo") {
+                    model.endDemo()
+                    dismiss()
+                }
+            } else {
+                Button {
+                    model.startDemo()
+                    dismiss()
+                } label: {
+                    Label("Try the demo", systemImage: "play.circle")
+                }
+            }
+        } header: {
+            Text("Demo")
+        } footer: {
+            if model.isDemo {
+                Text("The gauges show a simulated engine, not your car, and Record saves a sample drive instead of your own. Ending the demo reconnects to your 123\\TUNE+, if you chose one. Sample drive route © OpenStreetMap contributors.")
+            } else {
+                Text("No car at hand? A simulated engine drives the gauges, and Record saves a sample drive, so you can look around.")
             }
         }
     }

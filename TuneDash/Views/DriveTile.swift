@@ -81,7 +81,7 @@ struct DriveTile: View {
                             .font(Vintage.font(.subheadline, size: 15))
                             .monospacedDigit()
                             .foregroundStyle(Vintage.ivory)
-                        Text(session.points == 0 ? "Waiting for GPS" : unit.distance(meters: session.distance))
+                        Text(recordingDetail(session))
                             .font(Vintage.font(.caption, size: 11))
                             .foregroundStyle(Vintage.ivory.opacity(0.6))
                     }
@@ -100,6 +100,11 @@ struct DriveTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(session == nil ? "Record drive" : "Stop recording")
+    }
+
+    private func recordingDetail(_ session: DriveRecorder.Session) -> String {
+        if session.isDemo { return "Demo drive" }
+        return session.points == 0 ? "Waiting for GPS" : unit.distance(meters: session.distance)
     }
 }
 
@@ -120,6 +125,11 @@ struct DriveTile: View {
         DriveTile(
             speed: nil, access: .allowed, unit: .milesPerHour,
             session: .init(url: URL(filePath: "/tmp/a.gpx"), startedAt: .now - 4),
+            onSpeedTap: {}, onRecordTap: {}
+        )
+        DriveTile(
+            speed: nil, access: .notDetermined, unit: .kilometersPerHour,
+            session: .init(url: nil, startedAt: .now - 38, isDemo: true),
             onSpeedTap: {}, onRecordTap: {}
         )
         DriveTile(speed: nil, access: .notDetermined, unit: .kilometersPerHour, session: nil, onSpeedTap: {}, onRecordTap: {})

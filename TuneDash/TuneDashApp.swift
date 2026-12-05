@@ -2,12 +2,20 @@ import SwiftUI
 
 @main
 struct TuneDashApp: App {
-    @State private var model = DashboardModel()
+    @State private var model: DashboardModel
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // Reconnect before the first frame, so the launch screen opens on
+        // "Connecting to …" rather than on "No unit chosen".
+        let model = DashboardModel()
+        model.start()
+        _model = State(initialValue: model)
+    }
 
     var body: some Scene {
         WindowGroup {
-            DashboardView()
+            RootView()
                 .environment(model)
                 .preferredColorScheme(.dark)
                 .tint(Vintage.ivory)
@@ -15,6 +23,33 @@ struct TuneDashApp: App {
         .onChange(of: scenePhase) {
             // iOS pauses Bluetooth callbacks in the background, so note when that happens.
             DebugLog.log(.app, "App is \(scenePhase)")
+        }
+    }
+}
+
+/// The launch screen until TuneDash is connected or the user moves on, then the
+/// dashboard. Connecting has already started behind the launch screen.
+struct RootView: View {
+    @Environment(DashboardModel.self) private var model
+    @State private var showingLaunch = true
+
+    var body: some View {
+        ZStack {
+            if showingLaunch {
+                LaunchView {
+                    withAnimation(.easeInOut(duration: 0.45)) { showingLaunch = false }
+                }
+                // Fades out over the dashboard.
+                .transition(.opacity)
+                .zIndex(1)
+            } else {
+                DashboardView()
+                    .transition(.identity)
+            }
+        }
+        .onChange(of: model.keepsScreenOn, initial: true) {
+            // Keep the screen on while it works as a dash display or records a drive.
+            UIApplication.shared.isIdleTimerDisabled = model.keepsScreenOn
         }
     }
 }
