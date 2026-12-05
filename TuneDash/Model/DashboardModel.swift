@@ -328,6 +328,8 @@ final class DashboardModel {
             if stale, status == .connected { DebugLog.log(.data, "No RPM frame for 2 s") }
         }
         if status == .connected { traffic.tick(live: live) }
+        // Without a GPS fix, the recorder keeps the readings on their own.
+        if recorder.isRecording { recorder.addReadings(isStale || isDemo ? nil : live) }
     }
 
     private func clearReadings() {

@@ -81,6 +81,26 @@ struct GPXReaderTests {
         #expect(track.pointCount == 2)
     }
 
+    /// A drive recorded in a garage: no fix at all, only the ignition's readings.
+    @Test func readsADriveWithoutPosition() throws {
+        let track = try GPX.read(Data(GPXTests.partialDrive(points: 0, samples: 3, points: 0).utf8))
+        #expect(!track.hasPosition)
+        #expect(track.segments.isEmpty)
+        #expect(track.samples.map(\.time) == [0, 1, 2].map { Self.start.addingTimeInterval($0) })
+        #expect(track.samples[0].ignition.advance == 24.4)
+        #expect(track.samples[0].ignition.rpm == 2450)
+        #expect(track.samples[0].ignition.voltage == 13.88)
+    }
+
+    /// GPS lost in a tunnel: two segments, and the readings in between.
+    @Test func readsADriveWithPartialPosition() throws {
+        let track = try GPX.read(Data(GPXTests.partialDrive(points: 2, samples: 3, points: 2).utf8))
+        #expect(track.hasPosition)
+        #expect(track.segments.map(\.count) == [2, 2])
+        #expect(track.samples.map(\.time) == [2, 3, 4].map { Self.start.addingTimeInterval($0) })
+        #expect(track.segments[1][0].time == Self.start.addingTimeInterval(5))
+    }
+
     @Test func refusesFilesWithoutATrack() {
         let empty = GPX.header(creator: "TuneDash", name: "x", source: nil, time: Self.start) + GPX.footer
         #expect(throws: GPXReadError.noTrackPoints) { try GPX.read(Data(empty.utf8)) }
@@ -213,5 +233,99 @@ struct TrackTimelineTests {
 
     @Test func emptyTrackHasNoTimeline() {
         #expect(TrackTimeline(GPXTrack(segments: [[]])) == nil)
+    }
+
+    static func sample(_ seconds: Double, rpm: Double) -> IgnitionSample {
+        var live = LiveData()
+        live.rpm = rpm
+        live.voltage = 14
+        return IgnitionSample(time: start.addingTimeInterval(seconds), ignition: live)
+    }
+
+    /// Recorded in a garage: the gauges play, the position is unknown.
+    @Test func playsReadingsWithoutPosition() throws {
+        let timeline = try #require(TrackTimeline(GPXTrack(
+            segments: [],
+            samples: [Self.sample(0, rpm: 900), Self.sample(1, rpm: 3000), Self.sample(2, rpm: 1000)]
+        )))
+        #expect(!timeline.hasPosition)
+        #expect(timeline.hasIgnition)
+        #expect(timeline.duration == 2)
+        #expect(timeline.totalDistance == 0)
+        #expect(timeline.segmentCount == 0)
+        #expect(timeline.samplesWithoutFix == 3)
+        #expect(timeline.startTime == Self.start)
+
+        let sample = timeline.sample(atElapsed: 0.5)
+        #expect(!sample.hasFix)
+        #expect(sample.ignition?.rpm == 1950)
+        #expect(sample.peakRPM == 1950)
+        #expect(sample.speed == nil)
+        #expect(sample.time == Self.start.addingTimeInterval(0.5))
+        #expect(timeline.sample(atElapsed: 2).peakRPM == 3000)
+        #expect(timeline.skippingGap(1.5) == 1.5)
+        #expect(timeline.elapsed(atDistance: 100) == 0)
+        #expect(timeline.turnRate(atElapsed: 1) == nil)
+    }
+
+    /// GPS lost in a tunnel from 20 s to 40 s, readings every 5 s in between;
+    /// then a gap without anything from 50 s to 120 s.
+    static let tunnel = TrackTimeline(GPXTrack(
+        segments: [
+            [point(0, 0, rpm: 900), point(10, 1, rpm: 2000), point(20, 2, rpm: 2000)],
+            [point(40, 2, rpm: 3000), point(50, 3, rpm: 3000)],
+            [point(120, 3, rpm: 1000), point(130, 4, rpm: 1000)],
+        ],
+        samples: [sample(25, rpm: 4000), sample(30, rpm: 5000), sample(35, rpm: 4000)]
+    ))!
+
+    @Test func playsReadingsThroughATunnel() throws {
+        let timeline = Self.tunnel
+        #expect(timeline.duration == 130)
+        #expect(timeline.points.count == 7)
+        #expect(timeline.peakRPM == [900, 2000, 2000, 5000, 5000, 5000, 5000])
+
+        // In the tunnel: the position holds at its entrance, the gauges move on.
+        let inside = timeline.sample(atElapsed: 27.5)
+        #expect(!inside.hasFix)
+        #expect(inside.index == 2)
+        #expect(inside.latitude == 48.002)
+        #expect(inside.speed == nil)
+        #expect(inside.ignition?.rpm == 4500)
+        #expect(inside.peakRPM == 4500)
+        // Between the last fix and the first reading in the tunnel.
+        #expect(timeline.sample(atElapsed: 22.5).ignition?.rpm == 3000)
+        // Out of the tunnel, on the track again.
+        let out = timeline.sample(atElapsed: 45)
+        #expect(out.hasFix)
+        #expect(out.ignition?.rpm == 3000)
+        #expect(timeline.sample(atElapsed: 5).hasFix)
+
+        // Playback runs through the tunnel but skips the stretch without anything.
+        #expect(timeline.skippingGap(22) == 22)
+        #expect(timeline.skippingGap(37) == 37)
+        #expect(timeline.skippingGap(60) == 120)
+        #expect(timeline.sample(atElapsed: 60).ignition == nil)
+        #expect(timeline.turnRate(atElapsed: 30) == nil)
+    }
+
+    /// No fix yet when the recording starts: the readings come first, and the
+    /// marker waits at the first point.
+    @Test func readingsBeforeTheFirstFix() throws {
+        let timeline = try #require(TrackTimeline(GPXTrack(
+            segments: [[Self.point(10, 0, rpm: 2000), Self.point(20, 1, rpm: 2000)]],
+            samples: [Self.sample(0, rpm: 800), Self.sample(5, rpm: 1000)]
+        )))
+        #expect(timeline.startTime == Self.start)
+        #expect(timeline.elapsed == [10, 20])
+        #expect(timeline.duration == 20)
+        let early = timeline.sample(atElapsed: 2.5)
+        #expect(!early.hasFix)
+        #expect(early.latitude == 48)
+        #expect(early.distance == 0)
+        #expect(early.ignition?.rpm == 900)
+        #expect(timeline.sample(atElapsed: 15).hasFix)
+        #expect(timeline.elapsed(atDistance: 0) == 0)
+        #expect(abs(timeline.elapsed(atDistance: timeline.totalDistance / 2) - 15) < 1e-6)
     }
 }

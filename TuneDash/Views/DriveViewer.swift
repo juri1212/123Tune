@@ -54,6 +54,7 @@ struct DriveViewer: View {
             var line = "Opened \(name): \(timeline.points.count) points in \(timeline.segmentCount) segment(s), "
                 + "\(Int(timeline.duration)) s, \(Int(timeline.totalDistance)) m"
             line += timeline.hasIgnition ? ", with ignition data" : ", without ignition data"
+            if timeline.samplesWithoutFix > 0 { line += ", \(timeline.samplesWithoutFix) reading(s) without a GPS fix" }
             if drive.isTruncated { line += ". The file ends early" }
             DebugLog.log(.recording, line)
             load = .loaded(drive)
@@ -66,7 +67,7 @@ struct DriveViewer: View {
     private static func describe(_ error: Error) -> String {
         switch error {
         case GPXReadError.noTrackPoints:
-            "The file has no track points with a time."
+            "The file has no track points or readings with a time."
         case GPXReadError.malformed(let line, _):
             "The file isn't a GPX file, or it's damaged at line \(line)."
         default:
@@ -176,18 +177,27 @@ private struct DrivePlayback: View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                DriveMap(
-                    routes: drive.routes,
-                    position: CLLocationCoordinate2D(latitude: sample.latitude, longitude: sample.longitude),
-                    course: sample.course,
-                    heading: (sample.speed ?? 0) > 1.5 ? sample.course : nil,
-                    following: $following,
-                    showAllRequest: showAllRequest,
-                    satellite: satellite
-                )
-                .ignoresSafeArea(edges: [.top, .horizontal])
+                if timeline.hasPosition {
+                    DriveMap(
+                        routes: drive.routes,
+                        position: CLLocationCoordinate2D(latitude: sample.latitude, longitude: sample.longitude),
+                        course: sample.course,
+                        heading: (sample.speed ?? 0) > 1.5 ? sample.course : nil,
+                        following: $following,
+                        showAllRequest: showAllRequest,
+                        satellite: satellite
+                    )
+                    .ignoresSafeArea(edges: [.top, .horizontal])
+                } else {
+                    NoFixWindscreen(hasIgnition: timeline.hasIgnition)
+                }
             }
-            .overlay(alignment: .bottomTrailing) { mapButtons }
+            .overlay(alignment: .top) {
+                if timeline.hasPosition && !sample.hasFix { NoFixBadge() }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if timeline.hasPosition { mapButtons }
+            }
     }
 
     /// The slider and its buttons in the dark of the footwell, where the wheel fades out:
@@ -243,7 +253,7 @@ private struct DrivePlayback: View {
                 slider(sample)
                 position(sample)
                     .fixedSize()
-                axisPicker
+                if timeline.hasPosition { axisPicker }
                 rateButton
             }
         } else {
@@ -255,7 +265,7 @@ private struct DrivePlayback: View {
                 HStack(alignment: .firstTextBaseline) {
                     position(sample)
                     Spacer(minLength: 8)
-                    axisPicker
+                    if timeline.hasPosition { axisPicker }
                     Spacer(minLength: 8)
                     rateButton
                 }
@@ -281,7 +291,7 @@ private struct DrivePlayback: View {
         Slider(value: sliderValue(sample), in: 0...max(axisLength, 1)) { editing in
             if editing { isPlaying = false }
         }
-        .accessibilityLabel(axis == .time ? "Time" : "Distance")
+        .accessibilityLabel(shownAxis == .time ? "Time" : "Distance")
         .accessibilityValue(positionText(sample))
     }
 
@@ -322,22 +332,25 @@ private struct DrivePlayback: View {
         .accessibilityValue("\(Int(rate)) times")
     }
 
+    /// A drive without GPS has no distance to slide over.
+    private var shownAxis: Axis { timeline.hasPosition ? axis : .time }
+
     private var axisLength: Double {
-        axis == .time ? timeline.duration : timeline.totalDistance
+        shownAxis == .time ? timeline.duration : timeline.totalDistance
     }
 
     private func sliderValue(_ sample: TrackTimeline.Sample) -> Binding<Double> {
         Binding(
-            get: { axis == .time ? elapsed : sample.distance },
+            get: { shownAxis == .time ? elapsed : sample.distance },
             set: { value in
-                elapsed = axis == .time ? value : timeline.elapsed(atDistance: value)
+                elapsed = shownAxis == .time ? value : timeline.elapsed(atDistance: value)
             }
         )
     }
 
     /// `12:34 of 1:02:13` or `5.2 of 34.0 km`, by the slider's axis.
     private func positionText(_ sample: TrackTimeline.Sample) -> String {
-        switch axis {
+        switch shownAxis {
         case .time:
             "\(Self.clock(sample.elapsed, total: timeline.duration)) of \(Self.clock(timeline.duration, total: timeline.duration))"
         case .distance:
