@@ -57,7 +57,7 @@ Run it from the repository root. The build goes to `build/`, which git ignores.
 
 ## On a real iPhone
 
-The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as a real unit (BRSP, or Nordic UART with `--raytac`). Run the app on an iPhone, tap the antenna button and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
+The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as a real unit (BRSP, or Nordic UART with `--raytac`). Run the app on an iPhone, tap the gear button, which opens Settings, and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
 
 To run on a device under your own Apple account, set your team under *Signing & Capabilities* and change the bundle ID (`com.be4th.TuneDash`).
 
@@ -71,7 +71,7 @@ Every launch opens on a launch screen that waits for the 123\TUNE+ and fades to 
 
 Once there are recordings, the launch screen lists the latest three under *Recent drives*, right under the connection status, with *See all* beside the heading for the full list; a drive opens full screen. That's for an iPad or a Mac, which is mostly for watching drives synced from the iPhone rather than for connecting. While a drive or the list is open, the launch screen doesn't hand over to the dashboard, even if the unit connects; closing them does.
 
-**Try the demo**, on the launch screen and under *Connection → Demo*, runs a simulated engine inside the app: `tune-sim`'s drive cycle (`TuneKit/Sources/TuneEngine`), encoded into the same frames a real unit sends, so the decoder, gauges and recordings work as they do with the car. It's there to try TuneDash without a car, and for App Review. The status badge reads *Demo · Simulated engine*. The demo is never saved as the device: *End demo*, or the next launch, goes back to the saved unit. The demo ships in Release builds; it has nothing to do with the TCP link.
+**Try the demo**, on the launch screen and under *Settings → Demo*, runs a simulated engine inside the app: `tune-sim`'s drive cycle (`TuneKit/Sources/TuneEngine`), encoded into the same frames a real unit sends, so the decoder, gauges and recordings work as they do with the car. It's there to try TuneDash without a car, and for App Review. The status badge reads *Demo · Simulated engine*. The demo is never saved as the device: *End demo*, or the next launch, goes back to the saved unit. The demo ships in Release builds; it has nothing to do with the TCP link.
 
 The speed readout shows the simulated car's speed in the demo, geared to the engine's revs, instead of GPS.
 
@@ -79,11 +79,11 @@ The speed readout shows the simulated car's speed in the demo, geared to the eng
 
 ## GPS speed and recording
 
-The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tapping it, or **Record**, asks for location access the first time. The unit (km/h or mph) is under *Connection → Speed and recordings*.
+The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tapping it, or **Record**, asks for location access the first time. The unit (km/h or mph) is under *Settings → Speed and recordings*.
 
 **Record** saves the drive as a GPX file, one track point per GPS fix (about once a second): position, time, speed and course, plus rpm, advance, manifold pressure, temperature, voltage, coil current and tuning mode while live data is arriving. Speed and course use Garmin's TrackPointExtension, so most GPX tools show them; the ignition's readings are in a namespace of their own. [docs/gpx.md](docs/gpx.md) describes the format.
 
-Recordings are in the app's Documents folder. The map button on the dashboard, or *Connection → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). With iCloud Drive on, finished recordings move to *iCloud Drive › TuneDash* and show up on the user's other devices, so a drive recorded on the iPhone can be watched on the iPad. Recording itself always writes to the device first (see [docs/gpx.md](docs/gpx.md#icloud-drive)). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
+Recordings are in the app's Documents folder. The Recordings button on the dashboard, or *Settings → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). With iCloud Drive on, finished recordings move to *iCloud Drive › TuneDash* and show up on the user's other devices, so a drive recorded on the iPhone can be watched on the iPad. Recording itself always writes to the device first (see [docs/gpx.md](docs/gpx.md#icloud-drive)). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
 
 ### Playing back a drive
 
@@ -146,7 +146,7 @@ The archive is built unsigned and signed during export, so the runner needs no d
 
 ## Debug log
 
-The app keeps a debug log, including in TestFlight builds. To see or share it, open the antenna button and tap **Debug log**. **Share log** sends one text file, for example by AirDrop, Mail or Messages. **Add marker** writes a numbered line, so you can find a moment later, such as starting the engine.
+The app keeps a debug log, including in TestFlight builds. To see or share it, tap the gear button on the dashboard and then **Debug log**. **Share log** sends one text file, for example by AirDrop, Mail or Messages. **Add marker** writes a numbered line, so you can find a moment later, such as starting the engine.
 
 The log records:
 

@@ -10,7 +10,7 @@ struct DashboardView: View {
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @State private var showingConnection = false
+    @State private var showingSettings = false
     @State private var showingRecordings = false
     @State private var showingLocationOff = false
     @State private var finishedRecording: DriveRecorder.Summary?
@@ -49,8 +49,8 @@ struct DashboardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(DashBackground())
-        .sheet(isPresented: $showingConnection) {
-            ConnectionSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
+        .sheet(isPresented: $showingSettings) {
+            SettingsSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
         }
         .sheet(isPresented: $showingRecordings) {
             NavigationStack {
@@ -144,29 +144,47 @@ struct DashboardView: View {
                 updateRate: model.updateRate,
                 firmware: model.firmware
             )
+            // The badge keeps its width; the Recordings button gives way.
+            .layoutPriority(1)
             Spacer(minLength: 0)
+            // The past drives, named on the button where there's room (a bare map
+            // icon was read as a live map), else the icon alone.
             Button {
                 showingRecordings = true
             } label: {
-                Image(systemName: "map")
-                    .font(.title3)
-                    .foregroundStyle(Vintage.ivory)
-                    .frame(width: 44, height: 44)
-                    .trimPlate(Circle())
+                ViewThatFits(in: .horizontal) {
+                    Label("Recordings", systemImage: DashboardView.recordingsSymbol)
+                        .labelStyle(.titleAndIcon)
+                        .font(Vintage.font(.subheadline, size: 15))
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .trimPlate(Capsule())
+                    Image(systemName: DashboardView.recordingsSymbol)
+                        .font(.title3)
+                        .frame(width: 44, height: 44)
+                        .trimPlate(Circle())
+                }
+                .foregroundStyle(Vintage.ivory)
             }
             .accessibilityLabel("Recordings")
+            .accessibilityHint("Your past drives")
             Button {
-                showingConnection = true
+                showingSettings = true
             } label: {
-                Image(systemName: "antenna.radiowaves.left.and.right")
+                Image(systemName: "gearshape")
                     .font(.title3)
                     .foregroundStyle(Vintage.ivory)
                     .frame(width: 44, height: 44)
                     .trimPlate(Circle())
             }
-            .accessibilityLabel("Connection")
+            .accessibilityLabel("Settings")
+            .accessibilityHint("Connection, gauges, units and debug log")
         }
     }
+
+    /// The recordings button's symbol, also on the drive summary's View button.
+    static let recordingsSymbol = "clock.arrow.circlepath"
 
     private var gauge: some View {
         RevCounterGauge(
@@ -186,7 +204,7 @@ struct DashboardView: View {
     private var gaugeFooter: some View {
         if model.target == nil {
             Button {
-                showingConnection = true
+                showingSettings = true
             } label: {
                 Label("Connect to your 123\\TUNE+", systemImage: "bolt.horizontal.circle")
                     .font(Vintage.font(.headline, size: 17))
