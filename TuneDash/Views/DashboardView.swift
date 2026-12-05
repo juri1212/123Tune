@@ -67,10 +67,12 @@ struct DashboardView: View {
                 finishedRecording = model.stopRecording()
             }
         } message: {
-            Text("The drive is saved as a GPX file.")
+            Text(model.recorder.session?.isDemo == true
+                ? "The demo saves a sample drive as a GPX file."
+                : "The drive is saved as a GPX file.")
         }
         .alert(
-            finishedRecording?.isSaved == false ? "Nothing recorded" : "Drive saved",
+            alertTitle(finishedRecording),
             isPresented: Binding(get: { finishedRecording != nil }, set: { if !$0 { finishedRecording = nil } }),
             presenting: finishedRecording
         ) { summary in
@@ -107,7 +109,7 @@ struct DashboardView: View {
             onRecordTap: {
                 if model.recorder.isRecording {
                     confirmingStop = true
-                } else if model.location.access == .denied || model.location.access == .approximate {
+                } else if !model.isDemo, model.location.access == .denied || model.location.access == .approximate {
                     showingLocationOff = true
                 } else {
                     model.startRecording()
@@ -117,6 +119,11 @@ struct DashboardView: View {
         .frame(maxWidth: 480)
     }
 
+    private func alertTitle(_ summary: DriveRecorder.Summary?) -> String {
+        if summary?.isDemo == true { return "Demo drive saved" }
+        return summary?.isSaved == false ? "Nothing recorded" : "Drive saved"
+    }
+
     private func summaryText(_ summary: DriveRecorder.Summary) -> String {
         guard summary.isSaved else {
             return "No GPS fix arrived while recording, so no file was kept. Try again outdoors, with a clear view of the sky."
@@ -124,7 +131,9 @@ struct DashboardView: View {
         let minutes = Duration.seconds(summary.duration.rounded())
             .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         var text = "\(minutes), \(speedUnit.distance(meters: summary.distance)), \(summary.points) points"
-        if summary.ignitionPoints == 0 {
+        if summary.isDemo {
+            text = "A sample drive up the Kesselberg hairpins with simulated readings, the same in every demo: \(text)"
+        } else if summary.ignitionPoints == 0 {
             text += ", without ignition data"
         } else if summary.ignitionPoints < summary.points {
             text += ", \(summary.ignitionPoints) of them with ignition data"

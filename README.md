@@ -13,6 +13,7 @@ An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulato
 │   ├── Sources/TuneSim        `tune-sim`, the macOS simulator
 │   └── Tests/                 protocol tests against frames captured from a real unit, GPX and engine tests
 ├── ci/                        TestFlight export options, release-build check
+├── tools/make-demo-drive.py   makes the demo's sample drive (TuneDash/Demo/DemoDrive.gpx)
 ├── docs/gpx.md                the recordings' GPX format
 ├── docs/testflight.md         texts for external TestFlight testing
 ├── .github/workflows/         TestFlight upload
@@ -66,11 +67,13 @@ A 123\TUNE+ has one of two Bluetooth modules, and each offers its own serial por
 
 ## Launch screen and demo mode
 
-Every launch opens on a launch screen that waits for the 123\TUNE+ and fades to the dashboard once it's connected (after at least 1.8 s, so it doesn't just flash). The first time, it explains what the app does and how to set it up; after that it shows how the connection to the saved unit is going, and *How TuneDash works* brings the explanation back. It always carries the reminder not to operate the app while driving. *Open the dashboard* or *Not now* skips it, to look at recordings or use the GPS speed without the car. On the first launch it only closes by itself for a connection the user started there, so it doesn't disappear while being read.
+Every launch opens on a launch screen that waits for the 123\TUNE+ and fades to the dashboard once it's connected (after at least 1.8 s, so it doesn't just flash). The first time, it explains what the app does and how to set it up; after that it shows how the connection to the saved unit is going, and *How TuneDash works* brings the explanation back. A short reminder not to operate the app while driving sits above its buttons, so it's always on screen. *Open the dashboard* or *Not now* skips it, to look at recordings or use the GPS speed without the car. On the first launch it only closes by itself for a connection the user started there, so it doesn't disappear while being read.
 
-Once there are recordings, the launch screen lists the latest three under *Recent drives*, with *All recordings* below; a drive opens full screen. On an iPad or a Mac, which is mostly for watching drives synced from the iPhone rather than for connecting, they sit right under the connection status; on an iPhone they come after the driving hint, so that stays on the first screen. While a drive or the list is open, the launch screen doesn't hand over to the dashboard, even if the unit connects; closing them does.
+Once there are recordings, the launch screen lists the latest three under *Recent drives*, right under the connection status, with *All recordings* below; a drive opens full screen. That's for an iPad or a Mac, which is mostly for watching drives synced from the iPhone rather than for connecting. While a drive or the list is open, the launch screen doesn't hand over to the dashboard, even if the unit connects; closing them does.
 
-**Try the demo**, on the launch screen and under *Connection → Demo*, runs a simulated engine inside the app: `tune-sim`'s drive cycle (`TuneKit/Sources/TuneEngine`), encoded into the same frames a real unit sends, so the decoder, gauges and recordings work as they do with the car. It's there to try TuneDash without a car, and for App Review. The status badge reads *Demo · Simulated engine*. The demo is never saved as the device: *End demo*, or the next launch, goes back to the saved unit. A drive recorded during the demo says so in its track's `src` (`iPhone GPS, TuneDash demo engine (simulated ignition data)`). The demo ships in Release builds; it has nothing to do with the TCP link.
+**Try the demo**, on the launch screen and under *Connection → Demo*, runs a simulated engine inside the app: `tune-sim`'s drive cycle (`TuneKit/Sources/TuneEngine`), encoded into the same frames a real unit sends, so the decoder, gauges and recordings work as they do with the car. It's there to try TuneDash without a car, and for App Review. The status badge reads *Demo · Simulated engine*. The demo is never saved as the device: *End demo*, or the next launch, goes back to the saved unit. The demo ships in Release builds; it has nothing to do with the TCP link.
+
+**Record** works in the demo too, without GPS or location access: it records nothing, and stopping saves a sample drive, timed to end at that moment, that then plays back like any other. The sample is the same every time: just under 5 minutes and 3 km up the Kesselberg hairpins above Kochelsee in Bavaria, with a made-up speed that follows the bends and the revs and advance a 123\TUNE+ would show (`TuneDash/Demo/DemoDrive.gpx`, made by `tools/make-demo-drive.py` from an OpenStreetMap route). Its track's name starts with *Demo drive* and its `src` says it's a sample. Ending the demo stops a demo recording and saves it. A real recording that runs while the demo starts keeps its GPS fixes but gets no ignition readings from the simulated engine.
 
 ## GPS speed and recording
 
@@ -175,6 +178,8 @@ TuneDash collects no data. In Release builds its only network use is the map in 
 ## Credits
 
 The 123\TUNE+ Bluetooth protocol was reverse engineered by iafilius in [123Tune-plus-Simulator](https://github.com/iafilius/123Tune-plus-Simulator). `TuneProtocol` and `tune-sim` follow the protocol and device behavior documented there, including its default advance curves. The upstream repository isn't part of this one. To keep it next to the project for reference, clone it into `123Tune-plus-Simulator/`, which git ignores.
+
+The demo's sample drive follows a route from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, available under the Open Database Licence, routed with [OSRM](https://project-osrm.org).
 
 ## Disclaimer
 

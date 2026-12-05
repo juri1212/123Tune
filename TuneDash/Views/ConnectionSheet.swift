@@ -129,9 +129,9 @@ struct ConnectionSheet: View {
             Text("Demo")
         } footer: {
             if model.isDemo {
-                Text("The gauges show a simulated engine, not your car. Ending the demo reconnects to your 123\\TUNE+, if you chose one.")
+                Text("The gauges show a simulated engine, not your car, and Record saves a sample drive instead of your own. Ending the demo reconnects to your 123\\TUNE+, if you chose one. Sample drive route © OpenStreetMap contributors.")
             } else {
-                Text("No car at hand? A simulated engine drives the gauges, so you can look around.")
+                Text("No car at hand? A simulated engine drives the gauges, and Record saves a sample drive, so you can look around.")
             }
         }
     }

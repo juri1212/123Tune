@@ -4,14 +4,14 @@ import TuneProtocol
 
 /// Covers the dashboard on every launch until TuneDash is connected. The first
 /// time it explains what the app does and how to set it up; after that it shows
-/// how the connection to the saved unit is going. It always carries the reminder
-/// not to operate the phone while driving, and offers the demo, for people without
-/// a car at hand and for App Review. The latest drives are one tap away, for an
-/// iPad or a Mac that's used to watch them rather than to connect.
+/// how the connection to the saved unit is going. Above its buttons it always
+/// carries a short reminder not to operate the phone while driving. It offers
+/// the demo, for people without a car at hand and for App Review. The latest
+/// drives are one tap away, for an iPad or a Mac that's used to watch them
+/// rather than to connect.
 struct LaunchView: View {
     @Environment(DashboardModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(Self.welcomeSeenKey) private var welcomeSeen = false
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
@@ -73,8 +73,8 @@ struct LaunchView: View {
                 VStack(spacing: 12) {
                     ScrollView {
                         VStack(spacing: 24) {
-                            // Small enough that the status and the driving hint fit
-                            // on the first screen of a 6.1" phone.
+                            // Small enough that the status and the start of the
+                            // guide fit on the first screen of a 6.1" phone.
                             hero
                                 .frame(maxWidth: min(showsGuide ? 190 : 260, proxy.size.height * (showsGuide ? 0.22 : 0.26)))
                             content
@@ -154,18 +154,10 @@ struct LaunchView: View {
             if welcomeSeen || model.target != nil {
                 statusPlate
             }
-            // An iPad or a Mac is mostly for watching drives, so they come first
-            // there. On a phone, the driving hint stays on the first screen.
-            if sizeClass == .regular {
-                recentDrives
-            }
+            recentDrives
             if showsGuide {
                 whatItDoes
                 setUp
-            }
-            safetyPlate
-            if sizeClass != .regular {
-                recentDrives
             }
             if !showsGuide {
                 Button {
@@ -192,7 +184,8 @@ struct LaunchView: View {
                     PlateLink(
                         title: recording.startedAt.formatted(date: .abbreviated, time: .shortened),
                         detail: Self.length(of: recording),
-                        symbol: "play.circle"
+                        symbol: "play.circle",
+                        inICloudOnly: !recording.isDownloaded
                     ) {
                         browsing = .drive(recording)
                     }
@@ -250,33 +243,25 @@ struct LaunchView: View {
             GuideRow(text: "Tap Connect, allow Bluetooth and pick your unit. From then on TuneDash connects to it by itself whenever you open the app.") {
                 StepNumber(3)
             }
-            Text("No car at hand? Try the demo: a simulated engine drives the gauges, so you can look around first.")
+            Text("No car at hand? Try the demo: a simulated engine drives the gauges, and Record saves a sample drive, so you can look around first.")
                 .font(Vintage.font(.footnote, size: 13))
                 .foregroundStyle(Vintage.ivory.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var safetyPlate: some View {
-        HStack(alignment: .top, spacing: 14) {
+    /// One or two lines above the buttons, so it's on screen whatever is scrolled.
+    private var drivingNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.title3)
                 .foregroundStyle(Vintage.amber)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Not while driving")
-                    .font(Vintage.font(.headline, size: 16))
-                    .foregroundStyle(Vintage.ivory)
-                Text("Don't operate TuneDash while driving. Set it up before you set off, with the phone in a holder, and leave the buttons to a passenger or until you've stopped. Keep your eyes on the road.")
-                    .font(Vintage.font(.subheadline, size: 14))
-                    .foregroundStyle(Vintage.ivory.opacity(0.7))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+                .accessibilityHidden(true)
+            Text("**Not while driving.** Set TuneDash up before you set off, and leave the buttons to a passenger.")
+                .foregroundStyle(Vintage.ivory.opacity(0.65))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(18)
-        .trimPlate(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .font(Vintage.font(.footnote, size: 13))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var statusPlate: some View {
@@ -359,6 +344,8 @@ struct LaunchView: View {
     /// Compact puts the demo and "Not now" side by side, for landscape.
     private func actions(compact: Bool) -> some View {
         VStack(spacing: 12) {
+            drivingNote
+                .padding(.bottom, 2)
             if model.target == nil {
                 Button {
                     connectRequested = true
@@ -504,6 +491,8 @@ private struct PlateLink: View {
     let title: String
     let detail: String
     let symbol: String
+    /// A drive synced from another device that isn't downloaded yet.
+    var inICloudOnly = false
     let action: () -> Void
 
     var body: some View {
@@ -517,9 +506,15 @@ private struct PlateLink: View {
                     Text(title)
                         .font(Vintage.font(.headline, size: 16))
                         .foregroundStyle(Vintage.ivory)
-                    Text(detail)
-                        .font(Vintage.font(.subheadline, size: 14))
-                        .foregroundStyle(Vintage.ivory.opacity(0.65))
+                    HStack(spacing: 5) {
+                        if inICloudOnly {
+                            Image(systemName: "icloud.and.arrow.down")
+                                .accessibilityLabel("In iCloud, not downloaded yet")
+                        }
+                        Text(detail)
+                    }
+                    .font(Vintage.font(.subheadline, size: 14))
+                    .foregroundStyle(Vintage.ivory.opacity(0.65))
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")

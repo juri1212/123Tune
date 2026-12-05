@@ -123,6 +123,7 @@ final class DashboardModel {
 
     func connect(to target: ConnectionTarget) {
         DebugLog.log(.link, "Connect to \(target.logDescription)")
+        if target != .demo { stopDemoRecording() }
         attempt = 0
         closeLink()
         self.target = target
@@ -150,6 +151,7 @@ final class DashboardModel {
     func endDemo() {
         guard isDemo else { return }
         DebugLog.log(.link, "Demo ended")
+        stopDemoRecording()
         closeLink()
         target = nil
         status = .disconnected
@@ -165,7 +167,12 @@ final class DashboardModel {
 
     /// Starts a GPX recording, asking for location access first if needed.
     /// The recording keeps its GPS fixes while the user is in another app.
+    /// In demo mode it records nothing, and saves a sample drive when it stops.
     func startRecording() {
+        guard !isDemo else {
+            recorder.startDemo(creator: Self.appVersion)
+            return
+        }
         location.requestAccess()
         location.keepsRunningInBackground(true)
         recorder.start(creator: Self.appVersion, source: recordingSource)
@@ -176,18 +183,23 @@ final class DashboardModel {
         return recorder.stop()
     }
 
+    /// A demo recording ends with the demo, and saves the sample drive.
+    private func stopDemoRecording() {
+        guard recorder.session?.isDemo == true else { return }
+        _ = recorder.stop()
+    }
+
     private func record(_ fix: CLLocation) {
         guard recorder.isRecording else { return }
-        // Stale readings would put an old rpm on a new position.
-        recorder.add(fix, ignition: isStale ? nil : live)
+        // Stale readings would put an old rpm on a new position, and the demo
+        // engine's on a real drive would pass for the car's.
+        recorder.add(fix, ignition: isStale || isDemo ? nil : live)
     }
 
     /// For the track's `src`: `iPhone GPS, 123\TUNE+ firmware 41-10-45`.
     private var recordingSource: String {
         var parts = ["\(UIDevice.current.model) GPS"]
-        if isDemo {
-            parts.append("TuneDash demo engine (simulated ignition data)")
-        } else if let firmware {
+        if let firmware {
             parts.append("\(TuneBLE.advertisedName) firmware \(firmware)")
         } else if target != nil {
             parts.append(TuneBLE.advertisedName)
