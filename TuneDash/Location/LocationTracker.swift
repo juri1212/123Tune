@@ -6,7 +6,8 @@ import Observation
 ///
 /// It never asks for permission by itself: the prompt appears only when the
 /// user taps the speed readout or Record. Once allowed, it runs while the app
-/// is in the foreground. iOS pauses it in the background.
+/// is in the foreground. iOS pauses it in the background, except while a
+/// drive is recording (`keepsRunningInBackground`).
 ///
 /// Coordinates stay out of the debug log.
 @Observable
@@ -29,6 +30,7 @@ final class LocationTracker: NSObject {
     @ObservationIgnored private var manager: CLLocationManager?
     @ObservationIgnored private var isUpdating = false
     @ObservationIgnored private var loggedFirstFix = false
+    @ObservationIgnored private var runsInBackground = false
 
     /// A fix this old no longer counts as the current speed.
     static let maxAge: TimeInterval = 4
@@ -53,6 +55,20 @@ final class LocationTracker: NSObject {
         }
     }
 
+    /// Keeps the updates coming while the user is in another app, such as to
+    /// answer a message during a recording. iOS shows the location indicator
+    /// in the status bar meanwhile. "While Using the App" permission is enough,
+    /// because the updates started while the app was open.
+    ///
+    /// Only for recordings: otherwise the GPS would keep draining the battery
+    /// after the user leaves the app.
+    func keepsRunningInBackground(_ enabled: Bool) {
+        guard enabled != runsInBackground else { return }
+        runsInBackground = enabled
+        DebugLog.log(.gps, enabled ? "Location updates continue in the background" : "Location updates pause in the background")
+        if let manager { applyBackgroundMode(to: manager) }
+    }
+
     /// Drops a fix that has grown old, so the speed doesn't freeze when the
     /// GPS loses reception. The dashboard calls this once a second.
     func expireStale() {
@@ -69,9 +85,16 @@ final class LocationTracker: NSObject {
         manager.distanceFilter = kCLDistanceFilterNone
         manager.activityType = .automotiveNavigation
         manager.pausesLocationUpdatesAutomatically = false
+        applyBackgroundMode(to: manager)
         self.manager = manager
         // The delegate reports the current authorization right after this.
         return manager
+    }
+
+    private func applyBackgroundMode(to manager: CLLocationManager) {
+        // Needs `location` in UIBackgroundModes (Info.plist), or this traps.
+        manager.allowsBackgroundLocationUpdates = runsInBackground
+        manager.showsBackgroundLocationIndicator = runsInBackground
     }
 
     private func update(from manager: CLLocationManager) {

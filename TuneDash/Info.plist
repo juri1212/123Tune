@@ -3,9 +3,27 @@
 <plist version="1.0">
 <dict>
 	<!-- Xcode generates the rest from the INFOPLIST_KEY_ build settings. These keys have no build setting. -->
-	<!-- Shows the recorded GPX files in the Files app, under On My iPhone › TuneDash. -->
+	<!-- Shows the local recordings folder in the Files app, under On My iPhone › TuneDash. -->
+	<!-- A running recording keeps its GPS updates when the user switches to another app (LocationTracker.keepsRunningInBackground). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<!-- Shows the iCloud container in the Files app as iCloud Drive › TuneDash. Files picks up changes here only when the build number goes up. -->
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.com.be4th.TuneDash</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>TuneDash</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>None</string>
+		</dict>
+	</dict>
 	<!-- The system launch screen: the dashboard's near-black, so the app doesn't open on a white flash. -->
 	<key>UILaunchScreen</key>
 	<dict>
