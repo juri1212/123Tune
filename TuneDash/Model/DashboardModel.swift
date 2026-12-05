@@ -73,6 +73,8 @@ final class DashboardModel {
     private(set) var isStale = true
     /// RPM frames received in the last second.
     private(set) var updateRate = 0
+    /// The demo engine's road speed in m/s, nil outside demo mode.
+    private(set) var demoSpeed: Double?
 
     let bluetooth = BluetoothCentral()
     let location = LocationTracker()
@@ -222,7 +224,7 @@ final class DashboardModel {
         case .simulator(let host, let port): TCPLink(host: host, port: port)
         #endif
         case .bluetooth(let id, let name): bluetooth.makeLink(id: id, name: name)
-        case .demo: DemoLink()
+        case .demo: makeDemoLink()
         }
         link.onEvent = { [weak self] event in self?.handle(event) }
         self.link = link
@@ -235,10 +237,17 @@ final class DashboardModel {
         link.open()
     }
 
+    private func makeDemoLink() -> DemoLink {
+        let link = DemoLink()
+        link.onSpeed = { [weak self] speed in self?.demoSpeed = speed }
+        return link
+    }
+
     private func closeLink() {
         retry?.cancel()
         retry = nil
         link?.onEvent = nil
+        (link as? DemoLink)?.onSpeed = nil
         link?.close()
         link = nil
     }
@@ -320,6 +329,7 @@ final class DashboardModel {
         peakRPM = 0
         isStale = true
         lastFrameAt = nil
+        demoSpeed = nil
     }
 
     private static var savedTarget: ConnectionTarget? {

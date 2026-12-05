@@ -8,11 +8,14 @@ import TuneProtocol
 /// recordings work as they do with the car.
 ///
 /// It doesn't answer commands, so no firmware version shows in demo mode.
+/// In place of GPS it reports the simulated car's road speed.
 final class DemoLink: TuneLink {
     /// Live-data bursts per second, as tune-sim sends by default.
     static let rate = 10.0
 
     var onEvent: ((LinkEvent) -> Void)?
+    /// Road speed in m/s, with every burst.
+    var onSpeed: ((Double) -> Void)?
 
     private var ignition = SimulatedIgnition(profile: .drive)
     private var engine: Task<Void, Never>?
@@ -36,6 +39,7 @@ final class DemoLink: TuneLink {
                 guard !Task.isCancelled, let self else { return }
                 ignition.engine.step(dt)
                 onEvent?(.bytes(ignition.liveFrames().flatMap(\.bytes)))
+                onSpeed?(ignition.engine.speed)
             }
         }
     }

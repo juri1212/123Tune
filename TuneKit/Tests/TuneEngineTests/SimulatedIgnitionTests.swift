@@ -31,6 +31,28 @@ struct SimulatedIgnitionTests {
         #expect((18...70).contains(live.temperature ?? 0))
     }
 
+    /// The demo's speed readout: pulls away, tops out around 90 km/h, stops again.
+    @Test func driveCycleHasRoadSpeed() {
+        var engine = EngineModel(profile: .drive, rpmLimit: 4650)
+        var speeds: [Double] = []
+        for _ in 0..<1200 {
+            engine.step(0.1)
+            speeds.append(engine.speed)
+        }
+        #expect(speeds.allSatisfy { (0...26).contains($0) })
+        #expect(speeds.max()! > 24)
+        // No jumps at the shifts: at most a hard pull's worth in 0.1 s.
+        for (previous, speed) in zip(speeds, speeds.dropFirst()) {
+            #expect(abs(speed - previous) < 1)
+        }
+        // Stands for the blips at the end of each cycle, and at the start.
+        #expect(speeds.filter { $0 == 0 }.count > 100)
+
+        var idle = EngineModel(profile: .idle, rpmLimit: 4650)
+        idle.step(0.1)
+        #expect(idle.speed == 0)
+    }
+
     @Test func answersWakeAndVersion() {
         var ignition = SimulatedIgnition(profile: .idle)
         guard case .respond(let echo, _) = ignition.handle(TuneCommand.wake) else {
