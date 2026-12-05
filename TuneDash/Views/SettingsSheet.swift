@@ -2,7 +2,9 @@ import CoreBluetooth
 import SwiftUI
 import TuneProtocol
 
-struct ConnectionSheet: View {
+/// Settings: the 123\TUNE+ connection, the demo, the gauges, units and
+/// recordings, and the debug log. The dashboard opens it with the gear button.
+struct SettingsSheet: View {
     @Environment(DashboardModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Binding var maxRPM: Double
@@ -86,7 +88,7 @@ struct ConnectionSheet: View {
                     }
                 }
             }
-            .navigationTitle("Connection")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

@@ -53,7 +53,7 @@ struct StatusBadge: View {
     private var subtitle: String {
         switch status {
         case .disconnected:
-            return "Tap the antenna to connect"
+            return "Connect in Settings"
         case .connecting:
             return target?.detail ?? ""
         case .connected:
