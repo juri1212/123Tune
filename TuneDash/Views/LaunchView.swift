@@ -6,16 +6,19 @@ import TuneProtocol
 /// time it explains what the app does and how to set it up; after that it shows
 /// how the connection to the saved unit is going. It always carries the reminder
 /// not to operate the phone while driving, and offers the demo, for people without
-/// a car at hand and for App Review.
+/// a car at hand and for App Review. The latest drives are one tap away, for an
+/// iPad or a Mac that's used to watch them rather than to connect.
 struct LaunchView: View {
     @Environment(DashboardModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(Self.welcomeSeenKey) private var welcomeSeen = false
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
     @AppStorage("gauge.dialName") private var dialName = RevCounterGauge.defaultDialName
     @State private var showingConnection = false
     @State private var showingGuide = false
+    @State private var browsing: Browse?
     /// True once the user went to pick a unit from here. On the first visit, only
     /// such a connection closes this screen by itself, so a unit saved by an
     /// earlier version doesn't whisk the welcome away while it's being read.
@@ -30,6 +33,20 @@ struct LaunchView: View {
     static let welcomeSeenKey = "launch.welcomeSeen"
     /// So a quick connection doesn't just flash this screen.
     private static let minimumDisplay = 1.8
+    private static let recentCount = 3
+
+    /// What the recordings cover shows.
+    private enum Browse: Identifiable, Equatable {
+        case all
+        case drive(Recording)
+
+        var id: URL? {
+            switch self {
+            case .all: nil
+            case .drive(let recording): recording.url
+            }
+        }
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -81,9 +98,35 @@ struct LaunchView: View {
         .sheet(isPresented: $showingConnection) {
             ConnectionSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
         }
-        .task { await sweep() }
+        // Full screen: on an iPad or a Mac, a drive is nicer to watch big.
+        .fullScreenCover(item: $browsing) { browse in
+            NavigationStack {
+                switch browse {
+                case .all:
+                    RecordingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { browsing = nil }
+                            }
+                        }
+                case .drive(let recording):
+                    DriveViewer(recording: recording)
+                        .toolbar {
+                            // Share sits on the right.
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { browsing = nil }
+                            }
+                        }
+                }
+            }
+        }
+        .task {
+            model.recorder.reload()
+            await sweep()
+        }
         .onChange(of: model.status) { finishIfConnected() }
         .onChange(of: showingConnection) { finishIfConnected() }
+        .onChange(of: browsing) { finishIfConnected() }
     }
 
     /// The first time, and on request: what TuneDash does and how to set it up.
@@ -111,11 +154,19 @@ struct LaunchView: View {
             if welcomeSeen || model.target != nil {
                 statusPlate
             }
+            // An iPad or a Mac is mostly for watching drives, so they come first
+            // there. On a phone, the driving hint stays on the first screen.
+            if sizeClass == .regular {
+                recentDrives
+            }
             if showsGuide {
                 whatItDoes
                 setUp
             }
             safetyPlate
+            if sizeClass != .regular {
+                recentDrives
+            }
             if !showsGuide {
                 Button {
                     withAnimation { showingGuide = true }
@@ -127,6 +178,42 @@ struct LaunchView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    /// The latest finished drives, and the way to all of them. Hidden until
+    /// there's one.
+    @ViewBuilder
+    private var recentDrives: some View {
+        let recorder = model.recorder
+        let drives = recorder.recordings.filter { $0.url != recorder.session?.url }
+        if !drives.isEmpty {
+            GuideSection(title: "Recent drives") {
+                ForEach(drives.prefix(Self.recentCount)) { recording in
+                    PlateLink(
+                        title: recording.startedAt.formatted(date: .abbreviated, time: .shortened),
+                        detail: Self.length(of: recording),
+                        symbol: "play.circle"
+                    ) {
+                        browsing = .drive(recording)
+                    }
+                }
+                PlateLink(
+                    title: "All recordings",
+                    detail: drives.count == 1 ? "1 drive" : "\(drives.count) drives",
+                    symbol: "list.bullet"
+                ) {
+                    browsing = .all
+                }
+            }
+        }
+    }
+
+    /// `12 min`, or `40 s` for a short one.
+    private static func length(of recording: Recording) -> String {
+        let length = Duration.seconds(recording.duration.rounded())
+        return recording.duration < 60
+            ? length.formatted(.units(allowed: [.seconds], width: .abbreviated))
+            : length.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
     }
 
     private var whatItDoes: some View {
@@ -322,14 +409,18 @@ struct LaunchView: View {
 
     /// Hands over to the dashboard once connected, unless the user is busy here.
     private func finishIfConnected() {
-        let busy = showingConnection || (welcomeSeen && showingGuide)
-        guard model.status == .connected, !busy, welcomeSeen || connectRequested else { return }
+        guard model.status == .connected, !isBusy, welcomeSeen || connectRequested else { return }
         let wait = max(0, Self.minimumDisplay - Date.now.timeIntervalSince(appearedAt))
         Task {
             try? await Task.sleep(for: .seconds(wait))
-            guard model.status == .connected, !showingConnection else { return }
+            guard model.status == .connected, !isBusy else { return }
             finish()
         }
+    }
+
+    /// Picking a unit, watching a drive or reading the guide.
+    private var isBusy: Bool {
+        showingConnection || browsing != nil || (welcomeSeen && showingGuide)
     }
 
     /// Needle and shift light run up and back once, like an instrument check.
@@ -405,6 +496,39 @@ private struct GuideRow<Icon: View>: View {
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A row on a plate that opens something: icon, title, detail and a chevron.
+private struct PlateLink: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.title3)
+                    .foregroundStyle(Vintage.ivory.opacity(0.85))
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Vintage.font(.headline, size: 16))
+                        .foregroundStyle(Vintage.ivory)
+                    Text(detail)
+                        .font(Vintage.font(.subheadline, size: 14))
+                        .foregroundStyle(Vintage.ivory.opacity(0.65))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Vintage.ivory.opacity(0.4))
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 
