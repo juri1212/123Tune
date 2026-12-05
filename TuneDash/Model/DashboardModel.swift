@@ -10,6 +10,9 @@ enum ConnectionTarget: Codable, Equatable {
     case simulator(host: String, port: UInt16)
     #endif
     case bluetooth(id: UUID, name: String)
+    /// The simulated engine of demo mode. Never saved, so the next launch
+    /// goes back to the saved unit.
+    case demo
 
     #if TCP_LINK
     static let defaultSimulator = ConnectionTarget.simulator(host: "localhost", port: 12300)
@@ -21,6 +24,7 @@ enum ConnectionTarget: Codable, Equatable {
         case .simulator: "Simulator"
         #endif
         case .bluetooth(_, let name): name
+        case .demo: "Demo"
         }
     }
 
@@ -30,6 +34,7 @@ enum ConnectionTarget: Codable, Equatable {
         case .simulator(let host, let port): "\(host):\(port)"
         #endif
         case .bluetooth: "Bluetooth"
+        case .demo: "Simulated engine"
         }
     }
 
@@ -39,6 +44,7 @@ enum ConnectionTarget: Codable, Equatable {
         case .simulator(let host, let port): "tune-sim at \(host):\(port)"
         #endif
         case .bluetooth(let id, let name): "\(name) over Bluetooth (\(id))"
+        case .demo: "the demo engine"
         }
     }
 }
@@ -74,6 +80,9 @@ final class DashboardModel {
 
     /// While connected or recording, the screen stays on.
     var keepsScreenOn: Bool { status == .connected || recorder.isRecording }
+
+    /// True while the gauges show the simulated engine instead of a car.
+    var isDemo: Bool { target == .demo }
 
     @ObservationIgnored private var link: TuneLink?
     @ObservationIgnored private var decoder = TuneStreamDecoder()
@@ -117,7 +126,7 @@ final class DashboardModel {
         attempt = 0
         closeLink()
         self.target = target
-        Self.savedTarget = target
+        if target != .demo { Self.savedTarget = target }
         clearReadings()
         status = .connecting
         openLink()
@@ -130,6 +139,24 @@ final class DashboardModel {
         Self.savedTarget = nil
         status = .disconnected
         clearReadings()
+    }
+
+    /// Shows the simulated engine. The saved unit stays saved.
+    func startDemo() {
+        connect(to: .demo)
+    }
+
+    /// Stops the simulated engine and goes back to the saved unit, if there is one.
+    func endDemo() {
+        guard isDemo else { return }
+        DebugLog.log(.link, "Demo ended")
+        closeLink()
+        target = nil
+        status = .disconnected
+        clearReadings()
+        if let saved = Self.savedTarget {
+            connect(to: saved)
+        }
     }
 
     func resetPeak() {
@@ -155,7 +182,9 @@ final class DashboardModel {
     /// For the track's `src`: `iPhone GPS, 123\TUNE+ firmware 41-10-45`.
     private var recordingSource: String {
         var parts = ["\(UIDevice.current.model) GPS"]
-        if let firmware {
+        if isDemo {
+            parts.append("TuneDash demo engine (simulated ignition data)")
+        } else if let firmware {
             parts.append("\(TuneBLE.advertisedName) firmware \(firmware)")
         } else if target != nil {
             parts.append(TuneBLE.advertisedName)
@@ -178,6 +207,7 @@ final class DashboardModel {
         case .simulator(let host, let port): TCPLink(host: host, port: port)
         #endif
         case .bluetooth(let id, let name): bluetooth.makeLink(id: id, name: name)
+        case .demo: DemoLink()
         }
         link.onEvent = { [weak self] event in self?.handle(event) }
         self.link = link

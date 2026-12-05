@@ -5,8 +5,8 @@ import Foundation
 /// The upstream simulator holds a fixed 1500 rpm. This model drives through
 /// the gears, idles, blips the throttle and hits the 4650 rpm rev limiter that
 /// is the simulator's default RPM limit.
-struct EngineModel {
-    enum Profile: Equatable {
+public struct EngineModel: Sendable {
+    public enum Profile: Equatable, Sendable {
         /// Pull away, shift through four gears, cruise, coast, idle, blip to the limiter.
         case drive
         /// Smooth sweep idle → limiter → idle.
@@ -15,7 +15,7 @@ struct EngineModel {
         /// Hold a fixed rpm.
         case hold(Double)
 
-        init?(argument: String) {
+        public init?(argument: String) {
             switch argument.lowercased() {
             case "drive": self = .drive
             case "sweep": self = .sweep
@@ -26,7 +26,7 @@ struct EngineModel {
             }
         }
 
-        var label: String {
+        public var label: String {
             switch self {
             case .drive: "drive"
             case .sweep: "sweep"
@@ -75,28 +75,28 @@ struct EngineModel {
     ]
     private static let driveCycleLength = driveCycle.reduce(0) { $0 + $1.duration }
 
-    var profile: Profile {
+    public var profile: Profile {
         didSet { time = 0 }
     }
-    var rpmLimit: Double
+    public var rpmLimit: Double
 
-    private(set) var rpm = 0.0
-    private(set) var manifoldPressure = 100.0
-    private(set) var temperature = 18.0
-    private(set) var voltage = 12.4
-    private(set) var coilCurrent = 0.0
-    private(set) var limiterActive = false
+    public private(set) var rpm = 0.0
+    public private(set) var manifoldPressure = 100.0
+    public private(set) var temperature = 18.0
+    public private(set) var voltage = 12.4
+    public private(set) var coilCurrent = 0.0
+    public private(set) var limiterActive = false
 
     private var time = 0.0
     private var uptime = 0.0
     private var generator = SystemRandomNumberGenerator()
 
-    init(profile: Profile, rpmLimit: Double) {
+    public init(profile: Profile, rpmLimit: Double) {
         self.profile = profile
         self.rpmLimit = rpmLimit
     }
 
-    mutating func step(_ dt: Double) {
+    public mutating func step(_ dt: Double) {
         time += dt
         uptime += dt
 

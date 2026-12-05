@@ -45,7 +45,7 @@ struct DashboardView: View {
             }
             .padding()
         }
-        .background(background)
+        .background(DashBackground())
         .sheet(isPresented: $showingConnection) {
             ConnectionSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
         }
@@ -85,11 +85,6 @@ struct DashboardView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("To show your speed and record drives, TuneDash needs your precise location. Turn on Location and Precise Location in Settings.")
-        }
-        .task { model.start() }
-        .onChange(of: model.keepsScreenOn) {
-            // Keep the screen on while it works as a dash display or records a drive.
-            UIApplication.shared.isIdleTimerDisabled = model.keepsScreenOn
         }
     }
 
@@ -234,14 +229,6 @@ struct DashboardView: View {
             SmallGauge.advance(degrees: reading(live.advance))
         }
         .frame(maxWidth: 480)
-    }
-
-    private var background: some View {
-        RadialGradient(
-            colors: [Color(red: 0.09, green: 0.09, blue: 0.11), Color(red: 0.02, green: 0.02, blue: 0.03)],
-            center: .center, startRadius: 0, endRadius: 700
-        )
-        .ignoresSafeArea()
     }
 }
 

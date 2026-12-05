@@ -30,7 +30,7 @@ It also shows your GPS speed and can record a drive as a GPX file: your track an
 
 TuneDash only reads data. It never changes the ignition's curves or settings.
 
-You need a 123\TUNE+ ignition to use it. TuneDash is an independent project, not affiliated with or supported by 123ignition.
+You need a 123\TUNE+ ignition to use it. Without the car, try the demo: a simulated engine drives the gauges. TuneDash is an independent project, not affiliated with or supported by 123ignition.
 ```
 
 ### Beta App Review Information
@@ -46,11 +46,13 @@ You need a 123\TUNE+ ignition to use it. TuneDash is an independent project, not
 ```text
 TuneDash is a dashboard for the 123\TUNE+, an electronic ignition for classic cars made by 123ignition. It connects to the ignition over Bluetooth LE and shows live engine data. It has no account and no in-app purchases. Its only network use is the Apple map (MapKit) shown when playing back a recorded drive.
 
-Without a 123\TUNE+ in range, the app shows the empty dashboard ("Connect to your 123\TUNE+"). Tap the antenna button at the top right to open the Connection screen: it asks for Bluetooth permission and searches for the ignition, and also holds the gauge settings, the list of recorded drives and a debug log that can be shared as a text file.
+Demo mode: the app opens on a welcome screen that explains it and waits for the ignition. Tap "Try the demo" there to see the dashboard driven by a simulated engine (rev counter, temperature, battery and advance), the same data a real 123\TUNE+ sends. The badge at the top left then reads "Demo". To end it, tap the antenna button at the top right and "End demo". "Not now" opens the dashboard without data.
+
+The antenna button opens the Connection screen: it asks for Bluetooth permission and searches for the ignition, and also holds the demo, the gauge settings, the list of recorded drives and a debug log that can be shared as a text file.
 
 Location: the Speed readout below the small gauges shows the GPS speed. Tapping it, or Record next to it, asks for location permission (while using the app only). Record saves the drive as a GPX file on the device (track, speed and engine data); stopping it offers to show the recordings, which can be played back on a map, shared or deleted. The map button at the top of the dashboard opens the same list. Speed and recording work without the ignition, so they can be tried anywhere outdoors. Location never leaves the device unless the user shares a recording. To try playback without driving, copy any GPX track into the app's folder with the Files app.
 
-To see live data without the car, the repository includes a Mac simulator that advertises over Bluetooth like the real unit: https://github.com/juri1212/123Tune (README, "On a real iPhone"). On a Mac with Xcode: cd TuneKit && swift run tune-sim. The iPhone then finds "123\TUNE+" on the Connection screen.
+To test the Bluetooth connection itself without the car, the repository includes a Mac simulator that advertises over Bluetooth like the real unit: https://github.com/juri1212/123Tune (README, "On a real iPhone"). On a Mac with Xcode: cd TuneKit && swift run tune-sim. The iPhone then finds "123\TUNE+" on the Connection screen.
 
 The app is read-only. It sends only a carriage return and a version request to the ignition, never commands that change its settings.
 ```

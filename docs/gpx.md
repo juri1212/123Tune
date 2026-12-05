@@ -59,7 +59,7 @@ Fixes less accurate than 50 m are left out. A pause of more than 10 seconds betw
 
 ## Ignition readings
 
-Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too.
+Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too. In demo mode the readings come from TuneDash's simulated engine; the track's `src` then reads `iPhone GPS, TuneDash demo engine (simulated ignition data)`.
 
 | Element | Unit | Resolution | Channel |
 |---|---|---|---|

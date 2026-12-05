@@ -9,8 +9,9 @@ An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulato
 ├── TuneKit/                   Swift package
 │   ├── Sources/TuneProtocol   frame decoder/encoder, BLE UUIDs (shared by app and simulator)
 │   ├── Sources/TuneTrack      GPX writer and reader for drive recordings, playback timeline
+│   ├── Sources/TuneEngine     simulated engine and ignition (tune-sim, and the app's demo mode)
 │   ├── Sources/TuneSim        `tune-sim`, the macOS simulator
-│   └── Tests/                 protocol tests against frames captured from a real unit, GPX tests
+│   └── Tests/                 protocol tests against frames captured from a real unit, GPX and engine tests
 ├── ci/                        TestFlight export options, release-build check
 ├── docs/gpx.md                the recordings' GPX format
 ├── docs/testflight.md         texts for external TestFlight testing
@@ -25,7 +26,7 @@ cd TuneKit
 swift run tune-sim            # streams a simulated drive cycle
 ```
 
-Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simulator. In the Simulator, a Debug build connects to `localhost:12300` by itself.
+Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simulator. In the Simulator, a Debug build connects to `localhost:12300` by itself. The very first launch stays on the welcome screen until you tap *Open the dashboard*; later launches go to the dashboard by themselves once connected (see [Launch screen and demo mode](#launch-screen-and-demo-mode)). To skip the welcome on a fresh install, launch with `-launch.welcomeSeen YES`.
 
 `tune-sim` options:
 
@@ -62,6 +63,12 @@ To run on a device under your own Apple account, set your team under *Signing & 
 ### Two Bluetooth modules
 
 A 123\TUNE+ has one of two Bluetooth modules, and each offers its own serial port. Units with a BlueRadios module offer BRSP, which iafilius reverse engineered. Units with a Raytac module offer the Nordic UART service instead. The official 123\Tune+ app (8.2.5 for Android) supports both. It tells them apart by the company ID in the advertised manufacturer data and sends the same bytes over either. TuneDash uses whichever of the two services the unit offers. It also lists a device whose manufacturer data names a 123\TUNE+, even if its name doesn't say so.
+
+## Launch screen and demo mode
+
+Every launch opens on a launch screen that waits for the 123\TUNE+ and fades to the dashboard once it's connected (after at least 1.8 s, so it doesn't just flash). The first time, it explains what the app does and how to set it up; after that it shows how the connection to the saved unit is going, and *How TuneDash works* brings the explanation back. It always carries the reminder not to operate the app while driving. *Open the dashboard* or *Not now* skips it, to look at recordings or use the GPS speed without the car. On the first launch it only closes by itself for a connection the user started there, so it doesn't disappear while being read.
+
+**Try the demo**, on the launch screen and under *Connection → Demo*, runs a simulated engine inside the app: `tune-sim`'s drive cycle (`TuneKit/Sources/TuneEngine`), encoded into the same frames a real unit sends, so the decoder, gauges and recordings work as they do with the car. It's there to try TuneDash without a car, and for App Review. The status badge reads *Demo · Simulated engine*. The demo is never saved as the device: *End demo*, or the next launch, goes back to the saved unit. A drive recorded during the demo says so in its track's `src` (`iPhone GPS, TuneDash demo engine (simulated ignition data)`). The demo ships in Release builds; it has nothing to do with the TCP link.
 
 ## GPS speed and recording
 
