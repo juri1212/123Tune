@@ -44,6 +44,9 @@ struct DashboardView: View {
                 }
             }
             .padding()
+            // GeometryReader puts its content at the top left. The landscape row is
+            // narrower than an iPad screen, so centre it.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(background)
         .sheet(isPresented: $showingConnection) {
