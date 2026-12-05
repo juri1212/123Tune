@@ -1,0 +1,217 @@
+import Foundation
+import Testing
+import TuneProtocol
+@testable import TuneTrack
+
+struct GPXReaderTests {
+    static let start = GPXTests.start
+
+    /// What the writer writes, the reader reads back, to the writer's precision.
+    @Test func readsWhatTheRecorderWrites() throws {
+        let points: [TrackPoint] = (0..<4).map { (i: Int) -> TrackPoint in
+            let elevation: Double? = i == 0 ? nil : 519.4
+            let speed: Double? = i == 3 ? nil : 13.89
+            let ignition: LiveData? = i == 2 ? nil : GPXTests.cruising
+            return TrackPoint(
+                time: Self.start.addingTimeInterval(Double(i) + 0.25), latitude: 48.1374 + Double(i) * 0.0001, longitude: 11.5755,
+                elevation: elevation, speed: speed, course: 271, ignition: ignition
+            )
+        }
+        let xml = GPXTests.track(points, breakAfter: 1)
+        let track = try GPX.read(Data(xml.utf8))
+
+        #expect(track.name == "Drive 1 Dec")
+        #expect(!track.isTruncated)
+        #expect(track.segments.map(\.count) == [2, 2])
+        let read = track.segments.flatMap { $0 }
+        #expect(read.map(\.time) == points.map(\.time))
+        #expect(read.map(\.latitude) == points.map(\.latitude))
+        #expect(read.map { $0.elevation } == points.map { $0.elevation })
+        #expect(read.map { $0.speed } == [13.89, 13.89, 13.89, nil])
+        #expect(read[0].course == 271)
+        #expect(read[2].ignition == nil)
+
+        let live = try #require(read.first?.ignition)
+        #expect(live.rpm == 2450)
+        #expect(live.advance == 24.4)
+        #expect(live.manifoldPressure == 65)
+        #expect(live.temperature == 41)
+        #expect(live.voltage == 13.88)
+        #expect(live.coilCurrent == 4.39)
+        #expect(live.tuningMode == false)
+    }
+
+    /// Another app's GPX 1.0 file: speed in the point, a waypoint and a route
+    /// to skip, a point without a time and one going back in time.
+    @Test func readsOtherAppsFiles() throws {
+        let xml = """
+        <?xml version="1.0"?>
+        <gpx version="1.0" creator="Other" xmlns="http://www.topografix.com/GPX/1/0">
+          <wpt lat="1" lon="1"><time>2026-01-01T00:00:00Z</time></wpt>
+          <trk>
+            <name>Sunday run</name>
+            <trkseg>
+              <trkpt lat="52.0" lon="13.0"><time>2026-06-01T10:00:00Z</time><speed>10.5</speed><course>90</course></trkpt>
+              <trkpt lat="52.001" lon="13.0"><ele>40</ele></trkpt>
+              <trkpt lat="52.002" lon="13.0"><time>2026-06-01T10:00:02+02:00</time></trkpt>
+              <trkpt lat="52.003" lon="13.0"><time>2026-06-01T10:00:04.5Z</time><extensions><temp>30</temp></extensions></trkpt>
+            </trkseg>
+          </trk>
+        </gpx>
+        """
+        let track = try GPX.read(Data(xml.utf8))
+        #expect(track.name == "Sunday run")
+        let points = try #require(track.segments.first)
+        #expect(points.count == 2)
+        #expect(points[0].speed == 10.5)
+        #expect(points[0].course == 90)
+        #expect(points[1].time == Date(timeIntervalSince1970: 1_780_308_004.5))
+        // A `temp` outside TuneDash's namespace isn't the ignition's.
+        #expect(points[1].ignition == nil)
+    }
+
+    @Test func keepsThePointsOfACutOffFile() throws {
+        let points = (0..<3).map {
+            TrackPoint(time: Self.start.addingTimeInterval(Double($0)), latitude: 1, longitude: 2, ignition: GPXTests.cruising)
+        }
+        let full = GPXTests.track(points)
+        let cut = String(full.dropLast(GPX.footer.count + 60))
+        let track = try GPX.read(Data(cut.utf8))
+        #expect(track.isTruncated)
+        #expect(track.pointCount == 2)
+    }
+
+    @Test func refusesFilesWithoutATrack() {
+        let empty = GPX.header(creator: "TuneDash", name: "x", source: nil, time: Self.start) + GPX.footer
+        #expect(throws: GPXReadError.noTrackPoints) { try GPX.read(Data(empty.utf8)) }
+        #expect(throws: GPXReadError.self) { try GPX.read(Data("not xml".utf8)) }
+    }
+}
+
+struct TrackTimelineTests {
+    static let start = GPXTests.start
+
+    /// 0.001° of latitude is about 111.2 m.
+    static func point(_ seconds: Double, _ north: Double, rpm: Double? = nil, speed: Double? = nil) -> TrackPoint {
+        var live: LiveData?
+        if let rpm {
+            live = LiveData()
+            live?.rpm = rpm
+            live?.voltage = 14
+        }
+        return TrackPoint(
+            time: start.addingTimeInterval(seconds), latitude: 48 + north * 0.001, longitude: 11,
+            speed: speed, ignition: live
+        )
+    }
+
+    /// Two segments: a drive north with a stop, then, after a 60 s gap, on from where it stopped.
+    static let timeline = TrackTimeline(GPXTrack(segments: [
+        [point(0, 0, rpm: 900), point(10, 1, rpm: 3000), point(20, 1, rpm: 800), point(30, 2, rpm: 2000)],
+        [point(90, 2), point(100, 3, rpm: 2500)],
+    ]))!
+
+    @Test func measuresTimeAndDistance() {
+        let timeline = Self.timeline
+        #expect(timeline.duration == 100)
+        #expect(timeline.segmentCount == 2)
+        #expect(abs(timeline.totalDistance - 333.6) < 0.5)
+        #expect(timeline.distances[4] == timeline.distances[3])
+        #expect(timeline.peakRPM == [900, 3000, 3000, 3000, 3000, 3000])
+        #expect(timeline.hasIgnition)
+    }
+
+    @Test func interpolatesBetweenPoints() throws {
+        let sample = Self.timeline.sample(atElapsed: 5)
+        #expect(sample.index == 0)
+        #expect(abs(sample.latitude - 48.0005) < 1e-9)
+        #expect(abs(sample.distance - 55.6) < 0.1)
+        #expect(sample.time == Self.start.addingTimeInterval(5))
+        let live = try #require(sample.ignition)
+        #expect(live.rpm == 1950)
+        #expect(sample.peakRPM == 1950)
+        // No recorded speed: worked out from the neighbours.
+        #expect(abs(try #require(sample.speed) - 8.34) < 0.05)
+        #expect(sample.course == 0)
+    }
+
+    @Test func holdsTheLastPointInAGap() {
+        let sample = Self.timeline.sample(atElapsed: 60)
+        #expect(sample.index == 3)
+        #expect(sample.latitude == 48.002)
+        // Nothing is known about the engine while the app wasn't recording.
+        #expect(sample.ignition == nil)
+        #expect(sample.speed == nil)
+        #expect(sample.peakRPM == 3000)
+
+        // A point without readings next to one with them: the nearer one decides.
+        #expect(Self.timeline.sample(atElapsed: 94).ignition == nil)
+        #expect(Self.timeline.sample(atElapsed: 96).ignition?.rpm == 2500)
+    }
+
+    @Test func playbackSkipsGaps() {
+        #expect(Self.timeline.skippingGap(25) == 25)
+        #expect(Self.timeline.skippingGap(30) == 30)
+        #expect(Self.timeline.skippingGap(31) == 90)
+        #expect(Self.timeline.skippingGap(95) == 95)
+    }
+
+    @Test func clampsToTheTrack() {
+        #expect(Self.timeline.sample(atElapsed: -5).elapsed == 0)
+        let end = Self.timeline.sample(atElapsed: 500)
+        #expect(end.index == 5)
+        #expect(end.ignition?.rpm == 2500)
+    }
+
+    @Test func findsTheTimeForADistance() {
+        let timeline = Self.timeline
+        #expect(timeline.elapsed(atDistance: 0) == 0)
+        #expect(abs(timeline.elapsed(atDistance: timeline.distances[1] / 2) - 5) < 1e-6)
+        // Reaching the stop's distance means arriving there, not leaving.
+        #expect(timeline.elapsed(atDistance: timeline.distances[1]) == 10)
+        // The end of the first segment is the same distance as the start of the second.
+        #expect(timeline.elapsed(atDistance: timeline.distances[3]) == 30)
+        #expect(timeline.elapsed(atDistance: timeline.totalDistance) == 100)
+        #expect(timeline.elapsed(atDistance: 10_000) == 100)
+    }
+
+    @Test func turnsTheShortWayRound() throws {
+        let east = TrackPoint(time: Self.start, latitude: 0, longitude: 0, course: 350)
+        let west = TrackPoint(time: Self.start.addingTimeInterval(2), latitude: 0, longitude: 0, course: 10)
+        let timeline = try #require(TrackTimeline(GPXTrack(segments: [[east, west]])))
+        #expect(abs(try #require(timeline.sample(atElapsed: 1).course) - 0) < 1e-9)
+        #expect(abs(try #require(timeline.sample(atElapsed: 0.5).course) - 355) < 1e-9)
+    }
+
+    /// Driving a quarter circle to the right in 10 s, then straight on, then crawling.
+    @Test func measuresTheTurnRate() throws {
+        let start = Self.start
+        var points: [TrackPoint] = []
+        for second in 0...20 {
+            let course = second <= 10 ? Double(second) * 9 : 90
+            points.append(TrackPoint(time: start.addingTimeInterval(Double(second)), latitude: 0, longitude: 0, speed: 10, course: course))
+        }
+        points.append(TrackPoint(time: start.addingTimeInterval(21), latitude: 0, longitude: 0, speed: 0.5, course: 200))
+        let timeline = try #require(TrackTimeline(GPXTrack(segments: [points])))
+
+        #expect(abs(try #require(timeline.turnRate(atElapsed: 5)) - 9) < 1e-9)
+        #expect(abs(try #require(timeline.turnRate(atElapsed: 15))) < 1e-9)
+        // Too slow for the course to mean anything.
+        #expect(timeline.turnRate(atElapsed: 21) == nil)
+
+        // Left is negative, also across north.
+        let left = [350.0, 0, 10].reversed().enumerated().map { second, course in
+            TrackPoint(time: start.addingTimeInterval(Double(second)), latitude: 0, longitude: 0, speed: 10, course: course)
+        }
+        let turningLeft = try #require(TrackTimeline(GPXTrack(segments: [left])))
+        #expect(abs(try #require(turningLeft.turnRate(atElapsed: 1)) + 10) < 1e-9)
+    }
+
+    @Test func noTurnRateAcrossAGap() {
+        #expect(Self.timeline.turnRate(atElapsed: 30, window: 4) == nil)
+    }
+
+    @Test func emptyTrackHasNoTimeline() {
+        #expect(TrackTimeline(GPXTrack(segments: [[]])) == nil)
+    }
+}

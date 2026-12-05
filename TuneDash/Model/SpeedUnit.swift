@@ -27,8 +27,16 @@ enum SpeedUnit: String, CaseIterable, Identifiable {
     /// `5.2 km` or `3.2 mi`.
     func distance(meters: Double) -> String {
         switch self {
-        case .kilometersPerHour: String(format: "%.1f km", meters / 1000)
-        case .milesPerHour: String(format: "%.1f mi", meters / 1609.344)
+        case .kilometersPerHour: figure(meters: meters) + " km"
+        case .milesPerHour: figure(meters: meters) + " mi"
+        }
+    }
+
+    /// The distance without its unit: `5.2`.
+    func figure(meters: Double) -> String {
+        switch self {
+        case .kilometersPerHour: String(format: "%.1f", meters / 1000)
+        case .milesPerHour: String(format: "%.1f", meters / 1609.344)
         }
     }
 }

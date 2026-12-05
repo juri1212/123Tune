@@ -1,14 +1,14 @@
 # 123Tune: TuneDash
 
-An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car. It also shows the GPS speed and records drives as GPX files, with the ignition's readings in every track point.
+An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car. It also shows the GPS speed and records drives as GPX files, with the ignition's readings in every track point, and plays them back from the driver's seat of a period roadster: the map through the windscreen, an Austin-Healey style dash, and a wood-rimmed wheel that turns as the car did.
 
 ```
 123Tune/
 ├── TuneDash.xcodeproj         iOS app project (open this)
-├── TuneDash/                  SwiftUI app: rev counter, live readouts, GPS speed, drive recording
+├── TuneDash/                  SwiftUI app: rev counter, live readouts, GPS speed, drive recording and playback
 ├── TuneKit/                   Swift package
 │   ├── Sources/TuneProtocol   frame decoder/encoder, BLE UUIDs (shared by app and simulator)
-│   ├── Sources/TuneTrack      GPX writer for drive recordings
+│   ├── Sources/TuneTrack      GPX writer and reader for drive recordings, playback timeline
 │   ├── Sources/TuneSim        `tune-sim`, the macOS simulator
 │   └── Tests/                 protocol tests against frames captured from a real unit, GPX tests
 ├── ci/                        TestFlight export options, release-build check
@@ -55,7 +55,17 @@ The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tappi
 
 **Record** saves the drive as a GPX file, one track point per GPS fix (about once a second): position, time, speed and course, plus rpm, advance, manifold pressure, temperature, voltage, coil current and tuning mode while live data is arriving. Speed and course use Garmin's TrackPointExtension, so most GPX tools show them; the ignition's readings are in a namespace of their own. [docs/gpx.md](docs/gpx.md) describes the format.
 
-Recordings are in the app's Documents folder. Share or delete them under *Connection → Recordings*, or open them in the Files app (*On My iPhone › TuneDash*). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
+Recordings are in the app's Documents folder. The map button on the dashboard, or *Connection → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
+
+### Playing back a drive
+
+A recording opens in the driver's seat. Through the windscreen, the map is tilted and turned the way the car was heading, with the route, a flag at the start and the finish, and a marker at the playback position. Below the screen sit the car's paint (red unless you pick your own *Body colour* in *Connection*), a padded dash roll and an Austin-Healey style instrument panel with the readings at the marker. As from the seat of the real car, the rev counter and a speedometer show through the steering wheel, between the top of the rim and the spokes; the speedometer's trip meter shows the distance so far and its odometer the whole drive. Outside the rim sit the dual battery and temperature gauge where the oil and water gauge sits, and the advance gauge in place of the fuel gauge. The speedometer's IGNITION lamp lights where the ignition was on with the engine stopped.
+
+The steering wheel turns as the car turned, and leaves the two large instruments clear up to about 40° either way; in tighter corners its spokes pass over them, as they would in the car. The angle is worked out from how fast the course changed and the speed (a 2.3 m wheelbase and a 15:1 steering box, so about three turns lock to lock); below walking pace, where GPS courses wander, the wheel stays straight.
+
+The slider at the bottom runs over the drive's time or its distance (*Time* / *Distance*); with *Distance*, stops take no room on the slider. Between two track points the position and the readings are interpolated. During a gap between track segments, the marker waits at the last point and the needles drop to their stops, since nothing was recorded. **Play** replays the drive at 1×, 10× or 60× and skips those gaps. The steering-wheel button brings back the driver's view; the map button shows the whole route from above, north up. Moving the map by hand leaves the driver's view too.
+
+The viewer reads other apps' GPX files too, if they're in the same folder: tracks with times, the speed from Garmin's extension or GPX 1.0 (otherwise worked out from the positions), and no ignition data.
 
 In the iOS Simulator, simulate a drive with a route, for example:
 
@@ -136,7 +146,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Privacy
 
-TuneDash collects no data and has no network access in Release builds. Location and recordings stay on the device unless you share a recording yourself. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
+TuneDash collects no data. In Release builds its only network use is the map in the recording viewer: Apple Maps loads the map tiles for the area shown. Location and recordings stay on the device unless you share a recording yourself. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
 
 ## Credits
 

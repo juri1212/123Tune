@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The recorded drives: share one as a GPX file, or swipe to delete it.
+/// The recorded drives: tap one to play it back on the map and the dashboard, share it
+/// as a GPX file, or swipe to delete it.
 struct RecordingsView: View {
     @Environment(DashboardModel.self) private var model
 
@@ -24,7 +25,7 @@ struct RecordingsView: View {
                         }
                     }
                 } footer: {
-                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. Tap one to share it. The files are also in the Files app, under On My \(UIDevice.current.model) › TuneDash.")
+                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. Tap one to replay it on the map, or swipe right to share it. The files are also in the Files app, under On My \(UIDevice.current.model) › TuneDash.")
                 }
             }
         }
@@ -45,20 +46,29 @@ struct RecordingsView: View {
             }
             .deleteDisabled(true)
         } else {
-            ShareLink(item: recording.url, preview: SharePreview(recording.url.deletingPathExtension().lastPathComponent)) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        // Color.primary, not .primary: inside the link, .primary is the tint.
-                        Text(title)
-                            .foregroundStyle(Color.primary)
-                        Text(details(recording))
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "square.and.arrow.up")
+            NavigationLink {
+                DriveViewer(recording: recording)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    Text(details(recording))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .contextMenu {
+                shareLink(recording)
+            }
+            .swipeActions(edge: .leading) {
+                shareLink(recording)
+                    .tint(.blue)
+            }
+        }
+    }
+
+    private func shareLink(_ recording: Recording) -> some View {
+        ShareLink(item: recording.url, preview: SharePreview(recording.url.deletingPathExtension().lastPathComponent)) {
+            Label("Share", systemImage: "square.and.arrow.up")
         }
     }
 
