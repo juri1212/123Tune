@@ -9,6 +9,9 @@ import TuneProtocol
 /// the demo, for people without a car at hand and for App Review. The latest
 /// drives are one tap away, for an iPad or a Mac that's used to watch them
 /// rather than to connect.
+///
+/// The rev counter is the one period piece here; the rest is plain system type
+/// on flat cards, so the screen reads quickly.
 struct LaunchView: View {
     @Environment(DashboardModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -51,47 +54,62 @@ struct LaunchView: View {
     var body: some View {
         GeometryReader { proxy in
             if proxy.size.width > proxy.size.height * 1.15 {
-                HStack(spacing: 32) {
-                    hero
-                        .frame(maxWidth: 360, maxHeight: 360)
-                        .frame(maxHeight: .infinity)
-                    VStack(spacing: 12) {
+                // The gauge, the name and the driving note on the left, so the
+                // buttons on the right leave room for the rest on a phone.
+                HStack(spacing: 48) {
+                    VStack(spacing: 24) {
+                        hero
+                            .frame(maxWidth: 340, maxHeight: 340)
+                        header
+                        drivingNote
+                            .frame(maxWidth: 380)
+                    }
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 16) {
                         ScrollView {
-                            content
-                                .padding(.vertical, 20)
+                            sections
+                                .padding(.vertical, 24)
                         }
                         .scrollBounceBehavior(.basedOnSize)
+                        .scrollIndicators(.hidden)
                         .mask(FadingEdges())
                         actions(compact: true)
-                            .padding(.bottom, 8)
+                            .padding(.bottom, 12)
                     }
-                    .frame(maxWidth: 460)
+                    .frame(maxWidth: 440)
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: 1040)
                 .frame(maxWidth: .infinity)
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 16) {
                     ScrollView {
-                        VStack(spacing: 24) {
-                            // Small enough that the status and the start of the
-                            // guide fit on the first screen of a 6.1" phone.
-                            hero
-                                .frame(maxWidth: min(showsGuide ? 190 : 260, proxy.size.height * (showsGuide ? 0.22 : 0.26)))
-                            content
+                        VStack(spacing: 32) {
+                            VStack(spacing: 22) {
+                                // Small enough that the status and the start of the
+                                // guide fit on the first screen of a 6.1" phone.
+                                hero
+                                    .frame(maxWidth: min(showsGuide ? 180 : 200, proxy.size.height * (showsGuide ? 0.21 : 0.24)))
+                                header
+                            }
+                            sections
                         }
-                        .padding(.horizontal)
-                        .padding(.top, 20)
-                        .padding(.bottom, 8)
-                        .frame(maxWidth: 540)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 28)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: 520)
                         .frame(maxWidth: .infinity)
                     }
                     .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.hidden)
                     .mask(FadingEdges())
                     actions(compact: false)
-                        .padding(.horizontal)
+                        .padding(.horizontal, 20)
                         .padding(.bottom, 8)
-                        .frame(maxWidth: 540)
+                        .frame(maxWidth: 520)
                 }
+                .frame(maxWidth: .infinity)
             }
         }
         .background(DashBackground())
@@ -134,40 +152,47 @@ struct LaunchView: View {
 
     // MARK: - Content
 
+    /// The rev counter on a faint pool of light.
     private var hero: some View {
         RevCounterGauge(rpm: sweepRPM, maxRPM: maxRPM, redline: redline, peakRPM: 0, isLive: sweepLive, dialName: dialName)
+            .shadow(color: .black.opacity(0.55), radius: 24, y: 14)
+            .background {
+                Circle()
+                    .fill(Vintage.ivory.opacity(0.09))
+                    .scaleEffect(1.3)
+                    .blur(radius: 48)
+            }
             .accessibilityHidden(true)
     }
 
-    private var content: some View {
-        VStack(spacing: 20) {
-            VStack(spacing: 6) {
-                Text(verbatim: "TuneDash")
-                    .font(Vintage.font(.largeTitle, size: 34))
-                    .foregroundStyle(Vintage.ivory)
-                    .accessibilityAddTraits(.isHeader)
-                Text("The rev counter for your 123\\TUNE+ ignition")
-                    .font(Vintage.font(.subheadline, size: 15))
-                    .foregroundStyle(Vintage.ivory.opacity(0.6))
-                    .multilineTextAlignment(.center)
-            }
+    private var header: some View {
+        VStack(spacing: 6) {
+            Text(verbatim: "TuneDash")
+                .font(.largeTitle.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            Text("The rev counter for your 123\\TUNE+ ignition")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var sections: some View {
+        VStack(spacing: 28) {
             if welcomeSeen || model.target != nil {
-                statusPlate
+                statusCard
             }
             recentDrives
             if showsGuide {
                 whatItDoes
                 setUp
-            }
-            if !showsGuide {
+            } else {
                 Button {
                     withAnimation { showingGuide = true }
                 } label: {
                     Label("How TuneDash works", systemImage: "questionmark.circle")
-                        .font(Vintage.font(.subheadline, size: 15))
-                        .foregroundStyle(Vintage.ivory.opacity(0.7))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LaunchButtonStyle(kind: .text))
             }
         }
     }
@@ -179,113 +204,109 @@ struct LaunchView: View {
         let recorder = model.recorder
         let drives = recorder.recordings.filter { $0.url != recorder.session?.url }
         if !drives.isEmpty {
-            GuideSection(title: "Recent drives") {
-                ForEach(drives.prefix(Self.recentCount)) { recording in
-                    PlateLink(
-                        title: recording.startedAt.formatted(date: .abbreviated, time: .shortened),
-                        detail: Self.length(of: recording),
-                        symbol: "play.circle",
-                        inICloudOnly: !recording.isDownloaded
-                    ) {
+            LaunchSection("Recent drives") {
+                ForEach(Array(drives.prefix(Self.recentCount).enumerated()), id: \.element.id) { index, recording in
+                    if index > 0 {
+                        RowDivider()
+                    }
+                    DriveRow(recording: recording) {
                         browsing = .drive(recording)
                     }
                 }
-                PlateLink(
-                    title: "All recordings",
-                    detail: drives.count == 1 ? "1 drive" : "\(drives.count) drives",
-                    symbol: "list.bullet"
-                ) {
+            } accessory: {
+                Button {
                     browsing = .all
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("See all")
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                    }
                 }
+                .buttonStyle(LaunchButtonStyle(kind: .text))
+                .accessibilityLabel("All recordings")
+                .accessibilityValue(drives.count == 1 ? "1 drive" : "\(drives.count) drives")
             }
         }
     }
 
-    /// `12 min`, or `40 s` for a short one.
-    private static func length(of recording: Recording) -> String {
-        let length = Duration.seconds(recording.duration.rounded())
-        return recording.duration < 60
-            ? length.formatted(.units(allowed: [.seconds], width: .abbreviated))
-            : length.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-    }
-
     private var whatItDoes: some View {
-        GuideSection(title: "What it does") {
-            GuideRow(
-                title: "Live from your ignition",
-                text: "Engine speed on a period rev counter, with temperature, battery voltage and ignition advance, straight from your 123\\TUNE+ over Bluetooth."
-            ) {
-                Image(systemName: "gauge.with.needle")
+        LaunchSection("What it does") {
+            VStack(alignment: .leading, spacing: 20) {
+                GuideRow(
+                    title: "Live from your ignition",
+                    text: "Engine speed on a period rev counter, with temperature, battery voltage and ignition advance, straight from your 123\\TUNE+ over Bluetooth."
+                ) {
+                    IconTile(symbol: "gauge.with.needle.fill")
+                }
+                GuideRow(
+                    title: "Speed and drives",
+                    text: "Your GPS speed on the dashboard. Record a drive with its engine data and play it back from the driver's seat."
+                ) {
+                    IconTile(symbol: "point.topleft.down.to.point.bottomright.curvepath")
+                }
+                GuideRow(
+                    title: "Only reads",
+                    text: "TuneDash never changes your ignition's curves or settings."
+                ) {
+                    IconTile(symbol: "lock.shield.fill")
+                }
             }
-            GuideRow(
-                title: "Speed and drives",
-                text: "Your GPS speed on the dashboard. Record a drive with its engine data and play it back from the driver's seat."
-            ) {
-                Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-            }
-            GuideRow(
-                title: "Only reads",
-                text: "TuneDash never changes your ignition's curves or settings."
-            ) {
-                Image(systemName: "lock.shield")
-            }
+            .padding(16)
         }
     }
 
     private var setUp: some View {
-        GuideSection(title: "Setting up") {
-            GuideRow(text: "Switch on the ignition. The 123\\TUNE+ can only be found while it has power.") {
-                StepNumber(1)
+        LaunchSection(
+            "Setting up",
+            footer: "No car at hand? Try the demo: a simulated engine drives the gauges, and Record saves a sample drive, so you can look around first."
+        ) {
+            VStack(alignment: .leading, spacing: 18) {
+                GuideRow(text: "Switch on the ignition. The 123\\TUNE+ can only be found while it has power.") {
+                    StepNumber(1)
+                }
+                GuideRow(text: "If the official 123\\TUNE+ app is connected, close it. The ignition usually talks to one app at a time.") {
+                    StepNumber(2)
+                }
+                GuideRow(text: "Tap Connect, allow Bluetooth and pick your unit. From then on TuneDash connects to it by itself whenever you open the app.") {
+                    StepNumber(3)
+                }
             }
-            GuideRow(text: "If the official 123\\TUNE+ app is connected, close it. The ignition usually talks to one app at a time.") {
-                StepNumber(2)
-            }
-            GuideRow(text: "Tap Connect, allow Bluetooth and pick your unit. From then on TuneDash connects to it by itself whenever you open the app.") {
-                StepNumber(3)
-            }
-            Text("No car at hand? Try the demo: a simulated engine drives the gauges, and Record saves a sample drive, so you can look around first.")
-                .font(Vintage.font(.footnote, size: 13))
-                .foregroundStyle(Vintage.ivory.opacity(0.55))
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(16)
         }
     }
 
-    /// One or two lines above the buttons, so it's on screen whatever is scrolled.
+    /// One or two lines above the buttons (beside the gauge in landscape), so
+    /// it's on screen whatever is scrolled.
     private var drivingNote: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Vintage.amber)
-                .accessibilityHidden(true)
-            Text("**Not while driving.** Set TuneDash up before you set off, and leave the buttons to a passenger.")
-                .foregroundStyle(Vintage.ivory.opacity(0.65))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(Vintage.font(.footnote, size: 13))
-        .frame(maxWidth: .infinity, alignment: .leading)
+        let icon = Text(Image(systemName: "exclamationmark.triangle.fill"))
+            .foregroundStyle(Vintage.amber)
+        return Text("\(icon) **Not while driving.** Set TuneDash up before you set off, and leave the buttons to a passenger.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 
-    private var statusPlate: some View {
+    private var statusCard: some View {
         HStack(spacing: 14) {
-            Jewel(color: statusColor, lit: model.status != .disconnected)
-                .frame(width: 18, height: 18)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 3) {
+            IconTile(symbol: statusSymbol, color: statusColor, size: 44)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.variableColor.iterative, isActive: isWaiting && !reduceMotion)
+                .animation(.default, value: model.status)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(statusTitle)
-                    .font(Vintage.font(.headline, size: 16))
-                    .foregroundStyle(Vintage.ivory)
+                    .font(.headline)
                 Text(statusDetail)
-                    .font(Vintage.font(.subheadline, size: 14))
-                    .foregroundStyle(Vintage.ivory.opacity(0.65))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            if isWaiting {
-                ProgressView()
-                    .tint(Vintage.ivory)
-            }
         }
-        .padding(18)
-        .trimPlate(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(16)
+        .card()
         .accessibilityElement(children: .combine)
     }
 
@@ -296,9 +317,14 @@ struct LaunchView: View {
         }
     }
 
+    /// Grey waves when idle, amber ones that run while searching, a green tick.
+    private var statusSymbol: String {
+        model.status == .connected ? "checkmark" : "dot.radiowaves.left.and.right"
+    }
+
     private var statusColor: Color {
         switch model.status {
-        case .disconnected: Vintage.cream(0.4)
+        case .disconnected: Color(white: 0.62)
         // Not finding the car at launch is normal (ignition off), so no red here.
         case .connecting, .retrying: Vintage.amber
         case .connected: Vintage.lamp
@@ -341,52 +367,42 @@ struct LaunchView: View {
 
     // MARK: - Actions
 
-    /// Compact puts the demo and "Not now" side by side, for landscape.
+    /// Compact, for landscape, puts the demo and "Not now" side by side and
+    /// leaves the driving note to the other column.
     private func actions(compact: Bool) -> some View {
         VStack(spacing: 12) {
-            drivingNote
-                .padding(.bottom, 2)
+            if !compact {
+                drivingNote
+                    .padding(.bottom, 4)
+            }
             if model.target == nil {
                 Button {
                     connectRequested = true
                     showingConnection = true
                 } label: {
-                    Label("Connect your 123\\TUNE+", systemImage: "bolt.horizontal.circle")
-                        .frame(maxWidth: .infinity)
+                    Text("Connect your 123\\TUNE+")
                 }
-                .buttonStyle(TrimButtonStyle(prominent: true))
-                let layout = compact ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 14))
+                .buttonStyle(LaunchButtonStyle(kind: .primary))
+                let layout = compact ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 8))
                 layout {
-                    Button {
+                    Button("Try the demo") {
                         model.startDemo()
                         finish()
-                    } label: {
-                        Label("Try the demo", systemImage: "play.circle")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(TrimButtonStyle())
+                    .buttonStyle(LaunchButtonStyle(kind: .secondary))
                     Button("Not now") { finish() }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Vintage.ivory.opacity(0.7))
+                        .buttonStyle(LaunchButtonStyle(kind: .text))
                 }
             } else {
-                Button {
-                    finish()
-                } label: {
-                    Text("Open the dashboard")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(TrimButtonStyle(prominent: model.status == .connected))
+                Button("Open the dashboard") { finish() }
+                    .buttonStyle(LaunchButtonStyle(kind: model.status == .connected ? .primary : .secondary))
                 Button("Try the demo") {
                     model.startDemo()
                     finish()
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Vintage.ivory.opacity(0.7))
-                .padding(.top, 2)
+                .buttonStyle(LaunchButtonStyle(kind: .text))
             }
         }
-        .font(Vintage.font(.headline, size: 17))
     }
 
     private func finish() {
@@ -437,24 +453,79 @@ private struct FadingEdges: View {
     }
 }
 
-/// A cream-edged plate with a small heading.
-private struct GuideSection<Content: View>: View {
+private extension View {
+    /// A flat, slightly lighter card with a hairline edge.
+    func card() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return background(Color.white.opacity(0.07), in: shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+            .clipShape(shape)
+    }
+}
+
+/// A heading, an optional link beside it, its content on a card and an
+/// optional note under it.
+private struct LaunchSection<Content: View, Accessory: View>: View {
     let title: LocalizedStringKey
-    @ViewBuilder var content: Content
+    var footer: LocalizedStringKey?
+    let content: Content
+    let accessory: Accessory
+
+    init(
+        _ title: LocalizedStringKey, footer: LocalizedStringKey? = nil,
+        @ViewBuilder content: () -> Content, @ViewBuilder accessory: () -> Accessory
+    ) {
+        self.title = title
+        self.footer = footer
+        self.content = content()
+        self.accessory = accessory()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title)
-                .textCase(.uppercase)
-                .font(Vintage.font(.caption, size: 12))
-                .tracking(1.4)
-                .foregroundStyle(Vintage.ivory.opacity(0.55))
-                .accessibilityAddTraits(.isHeader)
-            content
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                accessory
+            }
+            .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 0) {
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+            if let footer {
+                Text(footer)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .trimPlate(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+extension LaunchSection where Accessory == EmptyView {
+    init(_ title: LocalizedStringKey, footer: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title, footer: footer, content: content) { EmptyView() }
+    }
+}
+
+/// An SF Symbol on a rounded square tinted in its own colour.
+private struct IconTile: View {
+    let symbol: String
+    var color: Color = Vintage.ivory
+    var size: CGFloat = 36
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(width: size, height: size)
+            .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 
@@ -466,68 +537,25 @@ private struct GuideRow<Icon: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             icon
-                .font(.title3)
-                .foregroundStyle(Vintage.ivory.opacity(0.85))
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 if let title {
                     Text(title)
-                        .font(Vintage.font(.headline, size: 16))
-                        .foregroundStyle(Vintage.ivory)
+                        .font(.headline)
                 }
                 Text(text)
-                    .font(Vintage.font(.subheadline, size: 14))
-                    .foregroundStyle(Vintage.ivory.opacity(0.7))
+                    .font(.subheadline)
+                    .foregroundStyle(title == nil ? HierarchicalShapeStyle.primary : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // Lines a single line of text up with the middle of the icon.
+            .padding(.top, title == nil ? 7 : 0)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A row on a plate that opens something: icon, title, detail and a chevron.
-private struct PlateLink: View {
-    let title: String
-    let detail: String
-    let symbol: String
-    /// A drive synced from another device that isn't downloaded yet.
-    var inICloudOnly = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.title3)
-                    .foregroundStyle(Vintage.ivory.opacity(0.85))
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(Vintage.font(.headline, size: 16))
-                        .foregroundStyle(Vintage.ivory)
-                    HStack(spacing: 5) {
-                        if inICloudOnly {
-                            Image(systemName: "icloud.and.arrow.down")
-                                .accessibilityLabel("In iCloud, not downloaded yet")
-                        }
-                        Text(detail)
-                    }
-                    .font(Vintage.font(.subheadline, size: 14))
-                    .foregroundStyle(Vintage.ivory.opacity(0.65))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Vintage.ivory.opacity(0.4))
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// A step's number on a small round plate.
+/// A step's number in a small circle, as wide as an icon tile.
 private struct StepNumber: View {
     let number: Int
 
@@ -537,15 +565,147 @@ private struct StepNumber: View {
 
     var body: some View {
         Text(verbatim: "\(number)")
-            .font(Vintage.font(.subheadline, size: 14))
-            .foregroundStyle(Vintage.ivory)
-            .frame(width: 26, height: 26)
-            .trimPlate(Circle(), lineWidth: 1.5)
+            .font(.subheadline.weight(.semibold))
+            .monospacedDigit()
+            .frame(width: 30, height: 30)
+            .background(Color.white.opacity(0.1), in: Circle())
+            .frame(width: 36, height: 36)
             .accessibilityLabel("Step \(number)")
     }
 }
 
+/// A recent drive: when it started and how long it ran.
+private struct DriveRow: View {
+    let recording: Recording
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                IconTile(symbol: "play.fill")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.day(of: recording.startedAt))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                    HStack(spacing: 5) {
+                        Text(verbatim: "\(recording.startedAt.formatted(date: .omitted, time: .shortened)) · \(Self.length(of: recording))")
+                        if !recording.isDownloaded {
+                            Image(systemName: "icloud.and.arrow.down")
+                                .accessibilityLabel("In iCloud, not downloaded yet")
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowButtonStyle())
+    }
+
+    /// `Today`, `Yesterday`, `Friday, 5 December`, or with the year if it's
+    /// from another one.
+    private static func day(of date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return String(localized: "Today") }
+        if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
+        return calendar.isDate(date, equalTo: .now, toGranularity: .year)
+            ? date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+            : date.formatted(.dateTime.day().month(.wide).year())
+    }
+
+    /// `12 min`, or `40 s` for a short one.
+    private static func length(of recording: Recording) -> String {
+        let length = Duration.seconds(recording.duration.rounded())
+        return recording.duration < 60
+            ? length.formatted(.units(allowed: [.seconds], width: .abbreviated))
+            : length.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+    }
+}
+
+/// A hairline between rows, starting where the text does.
+private struct RowDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.08))
+            .frame(height: 1)
+            .padding(.leading, 16 + 36 + 14)
+    }
+}
+
+/// Lights a row up while it's pressed, like a list row.
+private struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.08 : 0))
+    }
+}
+
+/// The launch screen's buttons: a solid ivory capsule for the main action, a
+/// translucent one beside it (glass from iOS 26), and plain text for the rest.
+private struct LaunchButtonStyle: ButtonStyle {
+    enum Kind {
+        case primary, secondary, text
+    }
+
+    let kind: Kind
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        switch kind {
+        case .primary:
+            capsule(configuration.label)
+                .foregroundStyle(Vintage.ink)
+                .background(Vintage.ivory, in: Capsule())
+                .scaleEffect(pressed ? 0.97 : 1)
+                .opacity(pressed ? 0.85 : 1)
+                .animation(.easeOut(duration: 0.15), value: pressed)
+        case .secondary:
+            if #available(iOS 26, *) {
+                capsule(configuration.label)
+                    .foregroundStyle(Vintage.ivory)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+            } else {
+                capsule(configuration.label)
+                    .foregroundStyle(Vintage.ivory)
+                    .background(Color.white.opacity(0.1), in: Capsule())
+                    .scaleEffect(pressed ? 0.97 : 1)
+                    .opacity(pressed ? 0.75 : 1)
+                    .animation(.easeOut(duration: 0.15), value: pressed)
+            }
+        case .text:
+            configuration.label
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
+                .contentShape(.rect)
+                .opacity(pressed ? 0.5 : 1)
+        }
+    }
+
+    private func capsule(_ label: Configuration.Label) -> some View {
+        label
+            .font(.headline)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Capsule())
+    }
+}
+
 #Preview("First launch") {
+    LaunchView {}
+        .environment(DashboardModel())
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Landscape", traits: .landscapeLeft) {
     LaunchView {}
         .environment(DashboardModel())
         .preferredColorScheme(.dark)
