@@ -5,7 +5,8 @@ import TuneTrack
 
 /// Plays back a recorded drive from the driver's seat: the map through the windscreen,
 /// the Austin-Healey dash with the readings at the marker, the wheel turning as the car
-/// turned, and a slider over the drive's time or distance at the bottom.
+/// turned, and a slider over the drive's time or distance at the bottom. A swipe (or the
+/// toolbar's switch) turns to the same moment as plain numbers, charts and a summary.
 struct DriveViewer: View {
     let recording: Recording
 
@@ -81,6 +82,8 @@ struct LoadedDrive: Sendable {
     /// One line per track segment, for the map.
     let routes: [[CLLocationCoordinate2D]]
     let isTruncated: Bool
+    /// Summary and plotted series for the data page.
+    let stats: DriveStats
 
     /// Reads the file coordinated, so a recording that's only in iCloud so
     /// far is downloaded first. That waits for the download.
@@ -99,6 +102,7 @@ struct LoadedDrive: Sendable {
     nonisolated init(track: GPXTrack) throws {
         guard let timeline = TrackTimeline(track) else { throw GPXReadError.noTrackPoints }
         self.timeline = timeline
+        stats = DriveStats(timeline)
         isTruncated = track.isTruncated
         routes = track.segments.map { segment in
             segment.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
@@ -106,15 +110,27 @@ struct LoadedDrive: Sendable {
     }
 }
 
-/// The windscreen, the dash and the slider for one loaded drive.
+/// What the replay slider runs over.
+enum PlaybackAxis: String, CaseIterable, Identifiable {
+    case time, distance
+    var id: Self { self }
+}
+
+/// The two ways to watch a replay, side by side in a pager.
+enum PlaybackPage: String, CaseIterable, Identifiable {
+    /// The retro view from the driver's seat.
+    case cockpit
+    /// Plain numbers, charts and the summary.
+    case data
+    var id: Self { self }
+}
+
+/// The two pages of a replay, the cockpit and the data, over one shared slider: the
+/// position, play state and axis carry over when switching pages.
 private struct DrivePlayback: View {
     let drive: LoadedDrive
 
-    /// What the slider runs over.
-    enum Axis: String, CaseIterable, Identifiable {
-        case time, distance
-        var id: Self { self }
-    }
+    typealias Axis = PlaybackAxis
 
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
@@ -125,6 +141,7 @@ private struct DrivePlayback: View {
     @AppStorage("playback.axis") private var axis = Axis.time
     @AppStorage("playback.rate") private var rate = 10.0
     @AppStorage("playback.satellite") private var satellite = false
+    @AppStorage("playback.page") private var page = PlaybackPage.cockpit
 
     /// Seconds since the drive's first point.
     @State private var elapsed: TimeInterval = 0
@@ -132,6 +149,8 @@ private struct DrivePlayback: View {
     /// The driver's view through the windscreen, rather than a map to move by hand.
     @State private var following = true
     @State private var showAllRequest = 0
+    /// Where the pager is on screen, for laying out its pages.
+    @State private var pagerFrame = CGRect.zero
 
     private var timeline: TrackTimeline { drive.timeline }
     static let rates: [Double] = [1, 10, 60]
@@ -150,29 +169,106 @@ private struct DrivePlayback: View {
                 height: compact ? proxy.size.height * 0.66 : proxy.size.height * 0.68 - 100,
                 footroom: footroomPoints, footroomSizes: footroomSizes
             )
+            // The pager runs up under the navigation bar; its measured frame doesn't count
+            // that, so its top comes from the safe area.
+            let safe = proxy.frame(in: .global)
+            let pager = CGRect(
+                x: pagerFrame.minX, y: safe.minY - proxy.safeAreaInsets.top,
+                width: pagerFrame.width, height: pagerFrame.maxY - (safe.minY - proxy.safeAreaInsets.top)
+            )
             VStack(spacing: 0) {
-                windscreen(sample)
-                CockpitDash(
-                    readings: readings(sample),
-                    maxRPM: maxRPM, redline: redline, dialName: dialName,
-                    speedUnit: speedUnit, temperatureUnit: temperatureUnit, paint: bodyColour,
-                    steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
-                    plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
-                    size: size, footroom: footroomPoints + footroomSizes * size
-                )
-                .ignoresSafeArea(edges: .horizontal)
+                TabView(selection: $page) {
+                    PagerPage(pager: pagerFrame.isEmpty ? .zero : pager) {
+                        VStack(spacing: 0) {
+                            windscreen(sample, trailingInset: compact ? proxy.safeAreaInsets.trailing : 0)
+                            CockpitDash(
+                                readings: readings(sample),
+                                maxRPM: maxRPM, redline: redline, dialName: dialName,
+                                speedUnit: speedUnit, temperatureUnit: temperatureUnit, paint: bodyColour,
+                                steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
+                                plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
+                                size: size, footroom: footroomPoints + footroomSizes * size
+                            )
+                            // People tap the instruments for exact values: those are on the data page.
+                            .contentShape(.rect)
+                            .onTapGesture { withAnimation { page = .data } }
+                            .accessibilityAction(named: "Show numbers") { page = .data }
+                        }
+                    }
+                    .tag(PlaybackPage.cockpit)
+
+                    PagerPage(pager: pagerFrame.isEmpty ? .zero : pager) {
+                        DriveDataView(
+                            drive: drive, sample: sample, axis: axis,
+                            speedUnit: speedUnit, temperatureUnit: temperatureUnit, redline: redline,
+                            wide: compact,
+                            // Clear of the navigation bar, the screen's corners and, in
+                            // landscape, the controls laid over the bottom of the pager.
+                            insets: EdgeInsets(
+                                top: proxy.safeAreaInsets.top,
+                                leading: proxy.safeAreaInsets.leading,
+                                bottom: compact ? 56 : 0,
+                                trailing: proxy.safeAreaInsets.trailing
+                            )
+                        ) { seconds in
+                            isPlaying = false
+                            elapsed = seconds
+                        }
+                    }
+                    .tag(PlaybackPage.data)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                // The windscreen runs up under the navigation bar and the dash out to the
+                // screen's edges, as before the pager.
+                .ignoresSafeArea(edges: [.top, .horizontal])
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pagerFrame = $0 }
                 .overlay(alignment: .bottom) {
                     if compact { controls(sample, compact: true) }
                 }
                 if !compact { controls(sample, compact: false) }
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { pagePicker }
+        }
         .task(id: isPlaying) { await play() }
         .onDisappear { isPlaying = false }
     }
 
+    /// Switches between the cockpit and the data, the current one lit; swiping across the
+    /// page does the same. Plain buttons, since a segmented picker in the navigation bar
+    /// missed quick taps.
+    private var pagePicker: some View {
+        HStack(spacing: 2) {
+            pageButton(.cockpit, symbol: "steeringwheel", label: "Cockpit")
+            pageButton(.data, symbol: "chart.xyaxis.line", label: "Data")
+        }
+    }
+
+    private func pageButton(_ target: PlaybackPage, symbol: String, label: String) -> some View {
+        Button {
+            withAnimation { page = target }
+        } label: {
+            Image(systemName: symbol)
+                .font(.body.weight(page == target ? .semibold : .regular))
+                .foregroundStyle(page == target ? Color.primary : Color.secondary)
+                .frame(width: 36, height: 30)
+                .background {
+                    if page == target {
+                        Capsule().fill(Color.primary.opacity(0.18))
+                    }
+                }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(page == target ? .isSelected : [])
+    }
+
     /// The map through the glass, up under the navigation bar.
-    private func windscreen(_ sample: TrackTimeline.Sample) -> some View {
+    /// `trailingInset` keeps the map buttons clear of the screen's corner, since the pager
+    /// runs out to the screen's edges.
+    private func windscreen(_ sample: TrackTimeline.Sample, trailingInset: CGFloat) -> some View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
@@ -187,13 +283,16 @@ private struct DrivePlayback: View {
                 )
                 .ignoresSafeArea(edges: [.top, .horizontal])
             }
-            .overlay(alignment: .bottomTrailing) { mapButtons }
+            .overlay(alignment: .bottomTrailing) { mapButtons.padding(.trailing, trailingInset) }
     }
 
     /// The slider and its buttons in the dark of the footwell, where the wheel fades out:
     /// below the dash, or in landscape over the lower part of the wheel.
     private func controls(_ sample: TrackTimeline.Sample, compact: Bool) -> some View {
         let fade: CGFloat = compact ? 40 : 18
+        // Over the wheel the footwell lets it show through; over the data it hides the
+        // numbers scrolling under the controls.
+        let shade = compact && page == .cockpit ? 0.6 : 1
         return scrubber(sample, compact: compact)
             .frame(maxWidth: compact ? 760 : 620)
             .padding(.horizontal)
@@ -203,11 +302,11 @@ private struct DrivePlayback: View {
             .background {
                 VStack(spacing: 0) {
                     LinearGradient(
-                        colors: [Self.footwell.opacity(0), Self.footwell.opacity(compact ? 0.6 : 1)],
+                        colors: [Self.footwell.opacity(0), Self.footwell.opacity(shade)],
                         startPoint: .top, endPoint: .bottom
                     )
                     .frame(height: fade)
-                    Self.footwell.opacity(compact ? 0.6 : 1)
+                    Self.footwell.opacity(shade)
                 }
                 .padding(.top, -fade)
                 .ignoresSafeArea(edges: [.horizontal, .bottom])
@@ -407,6 +506,24 @@ private struct DrivePlayback: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// One page of the replay's pager, laid out over exactly the pager's frame. The pager's
+/// pages don't get the screen's safe area right (after turning to landscape a page can
+/// sit half a navigation bar too high), so the page ignores it and measures instead.
+private struct PagerPage<Content: View>: View {
+    var pager: CGRect
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            let frame = proxy.frame(in: .global)
+            content
+                .padding(.top, pager.isEmpty ? 0 : pager.minY - frame.minY)
+                .padding(.bottom, pager.isEmpty ? 0 : frame.maxY - pager.maxY)
+        }
+        .ignoresSafeArea()
     }
 }
 

@@ -47,6 +47,9 @@ struct CockpitDash: View {
                 }
                 SteeringWheel(angle: steering)
                     .frame(width: 2 * layout.wheelRadius, height: 2 * layout.wheelRadius)
+                    // Turned far, as in a hairpin, a spoke swings over a large dial; let
+                    // the dial show through it, as the driver would lean to read it.
+                    .mask { DialWindows(layout: layout) }
                     .position(x: middle, y: layout.wheelCentre)
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
@@ -160,6 +163,29 @@ nonisolated struct CockpitLayout: Equatable, Sendable {
         guard width > 0 else { return 0 }
         let t = 2 * x / width
         return arch * t * t
+    }
+}
+
+/// A mask for the wheel: solid, but faint over the rev counter and the speedometer. At
+/// straight ahead and moderate lock nothing of the wheel is there, so it only shows when a
+/// spoke would hide a dial.
+private struct DialWindows: View {
+    var layout: CockpitLayout
+    /// How much of the wheel still shows over a dial.
+    static let opacity = 0.22
+
+    var body: some View {
+        Canvas { [layout] context, canvas in
+            context.fill(Path(CGRect(origin: .zero, size: canvas)), with: .color(.black))
+            context.blendMode = .copy
+            // The wheel's centre is the middle of the canvas.
+            let c = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+            let rise = layout.wheelCentre - layout.large.y
+            for x in [-layout.large.x, layout.large.x] {
+                let dial = InstrumentCase.circle(CGPoint(x: c.x + x, y: c.y - rise), layout.size / 2)
+                context.fill(dial, with: .color(.black.opacity(Self.opacity)))
+            }
+        }
     }
 }
 
