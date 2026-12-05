@@ -126,10 +126,11 @@ private struct DrivePlayback: View {
     var body: some View {
         let sample = timeline.sample(atElapsed: elapsed)
         GeometryReader { proxy in
-            // Portrait shows the wheel down past its hub, to where the spokes meet the rim,
-            // with the slider below; landscape has the slider over the lower part of the wheel.
+            // Portrait shows the wheel down to its hub, the spokes going on into the dark of
+            // the footwell, with the slider below; landscape has the slider over the lower
+            // part of the wheel.
             let compact = proxy.size.width > proxy.size.height * 1.15
-            let footroomSizes: CGFloat = compact ? 0 : 0.9
+            let footroomSizes: CGFloat = compact ? 0 : 0.62
             let footroomPoints: CGFloat = compact ? 56 : 0
             let size = CockpitDash.size(
                 width: proxy.size.width,
@@ -179,7 +180,7 @@ private struct DrivePlayback: View {
     /// The slider and its buttons in the dark of the footwell, where the wheel fades out:
     /// below the dash, or in landscape over the lower part of the wheel.
     private func controls(_ sample: TrackTimeline.Sample, compact: Bool) -> some View {
-        let fade: CGFloat = compact ? 40 : 28
+        let fade: CGFloat = compact ? 40 : 18
         return scrubber(sample, compact: compact)
             .frame(maxWidth: compact ? 760 : 620)
             .padding(.horizontal)
