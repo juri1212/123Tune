@@ -21,7 +21,7 @@ struct DriveViewer: View {
         Group {
             switch load {
             case .loading:
-                ProgressView("Reading the drive…")
+                ProgressView(recording.isDownloaded ? "Reading the drive…" : "Downloading from iCloud…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .loaded(let drive):
                 DrivePlayback(drive: drive)
@@ -32,8 +32,11 @@ struct DriveViewer: View {
         .navigationTitle(recording.startedAt.formatted(date: .abbreviated, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                ShareLink(item: recording.url, preview: SharePreview(recording.url.deletingPathExtension().lastPathComponent))
+            // Once read, the file is on this device, also when it came from iCloud.
+            if case .loaded = load {
+                ToolbarItem(placement: .primaryAction) {
+                    ShareLink(item: recording.url, preview: SharePreview(recording.url.deletingPathExtension().lastPathComponent))
+                }
             }
         }
         .task(id: recording.url) { await read() }
@@ -79,9 +82,18 @@ struct LoadedDrive: Sendable {
     let routes: [[CLLocationCoordinate2D]]
     let isTruncated: Bool
 
+    /// Reads the file coordinated, so a recording that's only in iCloud so
+    /// far is downloaded first. That waits for the download.
     nonisolated init(contentsOf url: URL) throws {
+        var coordinationError: NSError?
+        var track: Result<GPXTrack, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { url in
+            track = Result { try GPX.read(contentsOf: url) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let track else { throw CocoaError(.fileReadUnknown) }
         // Assigned rather than delegated, which Xcode previews can't compile.
-        self = try LoadedDrive(track: GPX.read(contentsOf: url))
+        self = try LoadedDrive(track: track.get())
     }
 
     nonisolated init(track: GPXTrack) throws {

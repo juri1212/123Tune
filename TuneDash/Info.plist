@@ -2,9 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Xcode generates the rest from the INFOPLIST_KEY_ build settings. This key has no build setting. -->
-	<!-- Shows the recorded GPX files in the Files app, under On My iPhone › TuneDash. -->
+	<!-- Xcode generates the rest from the INFOPLIST_KEY_ build settings. These keys have no build setting. -->
+	<!-- Shows the local recordings folder in the Files app, under On My iPhone › TuneDash. -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<!-- Shows the iCloud container in the Files app as iCloud Drive › TuneDash. Files picks up changes here only when the build number goes up. -->
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.com.be4th.TuneDash</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>TuneDash</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>None</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

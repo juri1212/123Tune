@@ -25,7 +25,7 @@ struct RecordingsView: View {
                         }
                     }
                 } footer: {
-                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. Tap one to replay it on the map, or swipe right to share it. The files are also in the Files app, under On My \(UIDevice.current.model) › TuneDash.")
+                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. Tap one to replay it on the map, or swipe right to share it. \(storageNote(usesICloud: recorder.usesICloud))")
                 }
             }
         }
@@ -51,17 +51,26 @@ struct RecordingsView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                    Text(details(recording))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        if !recording.isDownloaded {
+                            Image(systemName: "icloud.and.arrow.down")
+                                .accessibilityLabel("In iCloud, not downloaded yet")
+                        }
+                        Text(details(recording))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
             }
+            // A file still only in iCloud can't be shared until it's downloaded.
             .contextMenu {
-                shareLink(recording)
+                if recording.isDownloaded { shareLink(recording) }
             }
             .swipeActions(edge: .leading) {
-                shareLink(recording)
-                    .tint(.blue)
+                if recording.isDownloaded {
+                    shareLink(recording)
+                        .tint(.blue)
+                }
             }
         }
     }
@@ -70,6 +79,13 @@ struct RecordingsView: View {
         ShareLink(item: recording.url, preview: SharePreview(recording.url.deletingPathExtension().lastPathComponent)) {
             Label("Share", systemImage: "square.and.arrow.up")
         }
+    }
+
+    private func storageNote(usesICloud: Bool) -> String {
+        if usesICloud {
+            return "They're kept in iCloud Drive, so they show up on your other devices too, and in the Files app under iCloud Drive › TuneDash. Deleting one here deletes it everywhere."
+        }
+        return "The files are in the Files app, under On My \(UIDevice.current.model) › TuneDash. With iCloud Drive on for TuneDash, they also show up on your other devices."
     }
 
     /// `12 min · 340 KB`

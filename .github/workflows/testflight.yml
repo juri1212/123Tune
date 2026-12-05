@@ -97,6 +97,16 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             ${version_override[@]+"${version_override[@]}"}
 
+      # An unsigned archive carries no entitlements, and export signs the app with
+      # the entitlements of the archived signature. Sign it ad hoc with them, as a
+      # signed archive would be, so iCloud Drive (CloudDocuments) survives export.
+      - name: Add entitlements to the archive
+        run: |
+          app="$ARCHIVE_PATH/Products/Applications/TuneDash.app"
+          codesign --force --sign - --timestamp=none --generate-entitlement-der \
+            --entitlements TuneDash/TuneDash.entitlements "$app"
+          codesign -d --entitlements - --xml "$app" | plutil -p -
+
       - name: Check that the TCP link is compiled out
         run: ci/check-no-tcp-link.sh "$ARCHIVE_PATH/Products/Applications/TuneDash.app"
 
@@ -155,6 +165,13 @@ jobs:
           fi
           if read_profile ProvisionedDevices > /dev/null || read_profile ProvisionsAllDevices > /dev/null; then
             echo "::error::APP_STORE_PROFILE is a development, ad hoc or in-house profile. Create one of type App Store Connect."
+            exit 1
+          fi
+          # The app syncs recordings through iCloud Drive. A profile made before the
+          # App ID had the iCloud capability doesn't allow it, and export fails.
+          container=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.icloud-container-identifiers:0' TuneDash/TuneDash.entitlements)
+          if ! read_profile Entitlements:com.apple.developer.icloud-container-identifiers | grep -qF "$container"; then
+            echo "::error::APP_STORE_PROFILE doesn't include the iCloud container '$container'. Turn on iCloud (CloudKit/iCloud Documents) with that container for the App ID, then create a new App Store profile and update the secret. See README.md, TestFlight, step 1."
             exit 1
           fi
           echo "The App Store profile expires on $(read_profile ExpirationDate)."
