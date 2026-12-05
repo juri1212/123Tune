@@ -159,7 +159,7 @@ private struct DrivePlayback: View {
         .onDisappear { isPlaying = false }
     }
 
-    /// The map through the glass, up under the navigation bar, between the frame's posts.
+    /// The map through the glass, up under the navigation bar.
     private func windscreen(_ sample: TrackTimeline.Sample) -> some View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -173,7 +173,6 @@ private struct DrivePlayback: View {
                     showAllRequest: showAllRequest,
                     satellite: satellite
                 )
-                .overlay { WindscreenPillars() }
                 .ignoresSafeArea(edges: [.top, .horizontal])
             }
             .overlay(alignment: .bottomTrailing) { mapButtons }
@@ -358,24 +357,29 @@ private struct DrivePlayback: View {
 
     // MARK: - Map
 
-    /// Between the driver's view and the whole route from above, and the map or satellite
-    /// imagery under either.
+    /// The map or satellite imagery, and one button that switches between the driver's
+    /// view and the whole route from above. It shows the view it switches to.
     private var mapButtons: some View {
         HStack(spacing: 10) {
             mapButton("globe.europe.africa.fill", label: "Satellite", isOn: satellite) {
                 satellite.toggle()
             }
-            .padding(.trailing, 8)
-            mapButton("steeringwheel", label: "Driver's view", isOn: following) {
-                following = true
+            Button {
+                following.toggle()
+                if !following { showAllRequest += 1 }
+            } label: {
+                Image(systemName: following ? "map" : "steeringwheel")
+                    .font(.body)
+                    .foregroundStyle(Vintage.ivory)
+                    .frame(width: 40, height: 40)
+                    .contentTransition(.symbolEffect(.replace))
+                    .trimPlate(Circle(), lineWidth: 2)
             }
-            mapButton("map", label: "Whole drive", isOn: !following) {
-                following = false
-                showAllRequest += 1
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(following ? "Show whole drive" : "Show driver's view")
         }
         .padding(.vertical, 10)
-        .padding(.horizontal, 12 + WindscreenPillars.width(for: 400))
+        .padding(.horizontal, 12)
     }
 
     private func mapButton(_ symbol: String, label: String, isOn: Bool, perform: @escaping () -> Void) -> some View {
