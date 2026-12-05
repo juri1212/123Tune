@@ -8,19 +8,94 @@ struct DriveTile: View {
     let unit: SpeedUnit
     let session: DriveRecorder.Session?
     var onSpeedTap: () -> Void
+    /// Starts a recording.
     var onRecordTap: () -> Void
+    /// Stops the running recording, after the tile asked to confirm.
+    var onStopTap: () -> Void = {}
+
+    /// The tile turns into a Keep / Stop choice for a few seconds after a tap on a
+    /// running recording, so a stray touch on the road doesn't end the drive.
+    @State private var confirmingStop = false
 
     /// Below this, GPS jitter would show a parked car moving.
     private static let standstill = 0.5
 
     var body: some View {
         HStack(spacing: 12) {
-            speedReadout
-            recordButton
+            if confirmingStop, session != nil {
+                stopConfirmation
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+            } else {
+                speedReadout
+                    .transition(.opacity)
+                recordButton
+            }
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .trimPlate(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .animation(.snappy(duration: 0.25), value: confirmingStop)
+        .sensoryFeedback(.warning, trigger: confirmingStop) { _, new in new }
+        .task(id: confirmingStop) {
+            guard confirmingStop else { return }
+            try? await Task.sleep(for: .seconds(4))
+            confirmingStop = false
+        }
+        .onChange(of: session == nil) { _, stopped in
+            if stopped { confirmingStop = false }
+        }
+    }
+
+    private var stopConfirmation: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("STOP RECORDING?")
+                    .font(Vintage.font(.caption, size: 11))
+                    .tracking(1.2)
+                    .foregroundStyle(Vintage.ivory.opacity(0.55))
+                Text(session?.isDemo == true ? "Saves the sample drive" : "Saves the drive as GPX")
+                    .font(Vintage.font(.footnote, size: 13))
+                    .foregroundStyle(Vintage.ivory.opacity(0.8))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            Button("Keep") { confirmingStop = false }
+                .font(Vintage.font(.subheadline, size: 15))
+                .foregroundStyle(Vintage.ivory)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .trimPlate(Capsule(), lineWidth: 2)
+                .contentShape(Capsule())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Keep recording")
+
+            Button {
+                confirmingStop = false
+                onStopTap()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "stop.fill")
+                        .font(.caption)
+                    Text("Stop")
+                        .font(Vintage.font(.subheadline, size: 15))
+                }
+                .foregroundStyle(Vintage.ivory)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(LinearGradient(
+                    colors: [Vintage.ruby.opacity(0.9), Vintage.ruby.opacity(0.55)],
+                    startPoint: .top, endPoint: .bottom
+                )))
+                .overlay(Capsule().strokeBorder(Vintage.trim, lineWidth: 2))
+                .shadow(color: Vintage.ruby.opacity(0.45), radius: 8)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop and save")
+        }
     }
 
     private var speedReadout: some View {
@@ -71,7 +146,9 @@ struct DriveTile: View {
 
     /// A ruby jewel, lit while recording, as on a period warning lamp.
     private var recordButton: some View {
-        Button(action: onRecordTap) {
+        Button {
+            if session == nil { onRecordTap() } else { confirmingStop = true }
+        } label: {
             HStack(spacing: 8) {
                 Jewel(color: Vintage.ruby, lit: session != nil)
                     .frame(width: 16, height: 16)
