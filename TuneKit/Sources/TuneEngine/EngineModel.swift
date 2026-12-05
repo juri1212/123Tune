@@ -1,4 +1,5 @@
 import Foundation
+import TuneProtocol
 
 /// A fake engine that gives the dashboard something worth looking at.
 ///
@@ -162,6 +163,17 @@ public struct EngineModel: Sendable {
 
         // Dwell gets shorter as rpm rises, so average coil current drops a bit.
         coilCurrent = rpm < 100 ? 0 : max(0, 3.1 - rpm / 8000 * 0.7 + noise(0.05))
+    }
+
+    /// Starts the profile over from the given state, so the needles move on
+    /// from where something else left them rather than jump.
+    public mutating func carryOn(from live: LiveData, speed: Double) {
+        time = 0
+        rpm = live.rpm ?? rpm
+        manifoldPressure = live.manifoldPressure ?? manifoldPressure
+        temperature = live.temperature ?? temperature
+        voltage = live.voltage ?? voltage
+        self.speed = speed
     }
 
     private func target(at t: Double) -> (rpm: Double, kPa: Double, drive: Drive) {

@@ -53,6 +53,31 @@ struct SimulatedIgnitionTests {
         #expect(idle.speed == 0)
     }
 
+    /// The demo replays recorded readings through these frames.
+    @Test func encodesGivenReadings() {
+        var live = LiveData()
+        live.rpm = 3150
+        live.advance = 28.5
+        live.manifoldPressure = 64
+        live.temperature = 54
+        live.voltage = 13.8
+        live.coilCurrent = 2.9
+        live.tuningMode = false
+        var decoder = TuneStreamDecoder()
+        var decoded = LiveData()
+        for message in decoder.feed(SimulatedIgnition.liveFrames(live).flatMap(\.bytes)) {
+            guard case .live(let frame) = message else { continue }
+            decoded.apply(frame)
+        }
+        #expect(abs((decoded.rpm ?? 0) - 3150) < 30)
+        #expect(abs((decoded.advance ?? 0) - 28.5) <= 0.5)
+        #expect(decoded.manifoldPressure == 64)
+        #expect(decoded.temperature == 54)
+        #expect(abs((decoded.voltage ?? 0) - 13.8) < 0.1)
+        #expect(abs((decoded.coilCurrent ?? 0) - 2.9) < 0.1)
+        #expect(decoded.tuningMode == false)
+    }
+
     @Test func answersWakeAndVersion() {
         var ignition = SimulatedIgnition(profile: .idle)
         guard case .respond(let echo, _) = ignition.handle(TuneCommand.wake) else {

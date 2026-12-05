@@ -68,7 +68,7 @@ struct DashboardView: View {
             }
         } message: {
             Text(model.recorder.session?.isDemo == true
-                ? "The demo saves a sample drive as a GPX file."
+                ? "The demo saves the sample drive, as far as it got, as a GPX file."
                 : "The drive is saved as a GPX file.")
         }
         .alert(
@@ -134,7 +134,7 @@ struct DashboardView: View {
             .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         var text = "\(minutes), \(speedUnit.distance(meters: summary.distance)), \(summary.points) points"
         if summary.isDemo {
-            text = "A sample drive up the Kesselberg hairpins with simulated readings, the same in every demo: \(text)"
+            text = "The sample drive up the Kesselberg hairpins, with simulated readings, as far as it got: \(text)"
         } else if summary.ignitionPoints == 0 {
             text += ", without ignition data"
         } else if summary.ignitionPoints < summary.points {

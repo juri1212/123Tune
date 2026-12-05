@@ -169,10 +169,12 @@ final class DashboardModel {
 
     /// Starts a GPX recording, asking for location access first if needed.
     /// The recording keeps its GPS fixes while the user is in another app.
-    /// In demo mode it records nothing, and saves a sample drive when it stops.
+    /// In demo mode the gauges play the sample drive, and stopping saves the
+    /// part that was played.
     func startRecording() {
         guard !isDemo else {
             recorder.startDemo(creator: Self.appVersion)
+            if let drive = DemoDrive.timeline { demoLink?.play(drive) }
             return
         }
         location.requestAccess()
@@ -181,6 +183,9 @@ final class DashboardModel {
     }
 
     func stopRecording() -> DriveRecorder.Summary? {
+        guard recorder.session?.isDemo != true else {
+            return recorder.stopDemo(played: demoLink?.stopPlaying() ?? 0)
+        }
         location.keepsRunningInBackground(false)
         return recorder.stop()
     }
@@ -188,8 +193,10 @@ final class DashboardModel {
     /// A demo recording ends with the demo, and saves the sample drive.
     private func stopDemoRecording() {
         guard recorder.session?.isDemo == true else { return }
-        _ = recorder.stop()
+        _ = stopRecording()
     }
+
+    private var demoLink: DemoLink? { link as? DemoLink }
 
     private func record(_ fix: CLLocation) {
         guard recorder.isRecording else { return }
