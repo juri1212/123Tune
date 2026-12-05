@@ -8,8 +8,8 @@ struct SteeringWheel: View {
     var angle: Double
 
     /// Fractions of the wheel's radius.
-    static let rimWidth: CGFloat = 0.085
-    static let hubRadius: CGFloat = 0.2
+    nonisolated static let rimWidth: CGFloat = 0.085
+    nonisolated static let hubRadius: CGFloat = 0.2
 
     var body: some View {
         GeometryReader { proxy in
@@ -46,6 +46,9 @@ struct SteeringWheel: View {
 
 /// Everything that turns: rim, spokes and hub.
 private struct WheelBody: View {
+    /// Spoke directions at straight ahead, degrees clockwise from pointing right.
+    static let spokes: [Double] = [165, 15, 90]
+
     var body: some View {
         Canvas { context, size in
             let r = min(size.width, size.height) / 2
@@ -98,9 +101,10 @@ private struct WheelBody: View {
     }
 
     private func drawSpokes(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
-        // Three spokes, to twenty past ten, twenty to two and six o'clock, as on most wheels
-        // of the period. 0° points right, angles grow clockwise.
-        for direction in [-160.0, -20.0, 90.0] {
+        // Three spokes: two dipping a little below the horizontal and one down to six
+        // o'clock, leaving the instruments clear through the top of the wheel. 0° points
+        // right, angles grow clockwise.
+        for direction in Self.spokes {
             var spoke = context
             spoke.translateBy(x: c.x, y: c.y)
             spoke.rotate(by: .degrees(direction))

@@ -109,6 +109,7 @@ private struct DrivePlayback: View {
     @AppStorage("gauge.dialName") private var dialName = RevCounterGauge.defaultDialName
     @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
+    @AppStorage(BodyColour.storageKey) private var bodyColour = BodyColour.standard
     @AppStorage("playback.axis") private var axis = Axis.time
     @AppStorage("playback.rate") private var rate = 10.0
 
@@ -125,22 +126,25 @@ private struct DrivePlayback: View {
     var body: some View {
         let sample = timeline.sample(atElapsed: elapsed)
         GeometryReader { proxy in
-            // Landscape shows only the top of the wheel, with the slider over the rest of it.
+            // Portrait shows the wheel down past its hub, to where the spokes meet the rim,
+            // with the slider below; landscape has the slider over the lower part of the wheel.
             let compact = proxy.size.width > proxy.size.height * 1.15
+            let footroomSizes: CGFloat = compact ? 0 : 0.9
+            let footroomPoints: CGFloat = compact ? 56 : 0
             let size = CockpitDash.size(
                 width: proxy.size.width,
-                height: compact ? proxy.size.height * 0.66 : proxy.size.height * 0.7 - 100,
-                showsHub: !compact
+                height: compact ? proxy.size.height * 0.66 : proxy.size.height * 0.68 - 100,
+                footroom: footroomPoints, footroomSizes: footroomSizes
             )
             VStack(spacing: 0) {
                 windscreen(sample)
                 CockpitDash(
                     readings: readings(sample),
                     maxRPM: maxRPM, redline: redline, dialName: dialName,
-                    speedUnit: speedUnit, temperatureUnit: temperatureUnit,
+                    speedUnit: speedUnit, temperatureUnit: temperatureUnit, paint: bodyColour,
                     steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
                     plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
-                    size: size, showsHub: !compact
+                    size: size, footroom: footroomPoints + footroomSizes * size
                 )
                 .ignoresSafeArea(edges: .horizontal)
                 .overlay(alignment: .bottom) {

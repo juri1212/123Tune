@@ -24,6 +24,9 @@ struct DashReadings: Equatable {
 /// The four instruments of an Austin-Healey dash, left to right: the dual battery and
 /// temperature gauge where the oil and water gauge sits, the rev counter, the speedometer
 /// with its trip meter and odometer, and the advance gauge in the place of the fuel gauge.
+///
+/// The view places them where it's told: the right-hand large and small instruments'
+/// centres, from the top middle of the view; the left-hand ones mirror them.
 struct InstrumentCluster: View {
     var readings: DashReadings
     var maxRPM: Double
@@ -33,52 +36,46 @@ struct InstrumentCluster: View {
     var temperatureUnit: TemperatureUnit
     /// Diameter of the two large instruments, in points.
     var size: CGFloat
-    /// How far each instrument sits below the cluster's top, by its centre's distance
-    /// from the middle, so the row can follow a curved dash.
-    var drop: (CGFloat) -> CGFloat = { _ in 0 }
+    var large: CGPoint
+    var small: CGPoint
 
-    /// Sizes as fractions of a large instrument's diameter.
-    static let smallSize: CGFloat = 0.56
-    static let gap: CGFloat = 0.05
-    static let width: CGFloat = 2 + 2 * smallSize + 3 * gap
+    /// Diameter of the small instruments, as a fraction of the large ones'.
+    nonisolated static let smallSize: CGFloat = 0.56
 
     var body: some View {
-        let small = size * Self.smallSize
-        let gap = size * Self.gap
-        // Centres' distances from the middle of the row.
-        let inner = (size + gap) / 2
-        let outer = size + gap * 1.5 + small / 2
-        ZStack {
-            instrument(small, x: -outer) {
-                DualGauge.batteryAndTemperature(volts: readings.voltage, celsius: readings.temperature, unit: temperatureUnit)
-            }
-            instrument(size, x: -inner) {
-                RevCounterGauge(
-                    rpm: readings.rpm ?? 0, maxRPM: maxRPM, redline: redline,
-                    peakRPM: readings.peakRPM, isLive: readings.rpm != nil, dialName: dialName
-                )
-            }
-            instrument(size, x: inner) {
-                SpeedometerGauge(
-                    speed: readings.speed, unit: speedUnit, trip: readings.trip, odometer: readings.odometer,
-                    ignitionLamp: readings.ignitionLamp, dialName: dialName
-                )
-            }
-            instrument(small, x: outer) {
-                SmallGauge.advance(degrees: readings.advance)
+        GeometryReader { proxy in
+            let middle = proxy.size.width / 2
+            let smallDiameter = size * Self.smallSize
+            ZStack(alignment: .topLeading) {
+                instrument(smallDiameter, at: CGPoint(x: middle - small.x, y: small.y)) {
+                    DualGauge.batteryAndTemperature(volts: readings.voltage, celsius: readings.temperature, unit: temperatureUnit)
+                }
+                instrument(size, at: CGPoint(x: middle - large.x, y: large.y)) {
+                    RevCounterGauge(
+                        rpm: readings.rpm ?? 0, maxRPM: maxRPM, redline: redline,
+                        peakRPM: readings.peakRPM, isLive: readings.rpm != nil, dialName: dialName
+                    )
+                }
+                instrument(size, at: CGPoint(x: middle + large.x, y: large.y)) {
+                    SpeedometerGauge(
+                        speed: readings.speed, unit: speedUnit, trip: readings.trip, odometer: readings.odometer,
+                        ignitionLamp: readings.ignitionLamp, dialName: dialName
+                    )
+                }
+                instrument(smallDiameter, at: CGPoint(x: middle + small.x, y: small.y)) {
+                    SmallGauge.advance(degrees: readings.advance)
+                }
             }
         }
-        .frame(width: size * Self.width, height: size, alignment: .top)
         .accessibilityElement(children: .contain)
     }
 
-    /// An instrument set into the dash at `x` from the middle, throwing a soft shadow down
-    /// to the right. Small instruments sit level with the middle of the large ones.
-    private func instrument(_ diameter: CGFloat, x: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+    /// An instrument set into the dash, throwing a soft shadow down to the right.
+    private func instrument(_ diameter: CGFloat, at centre: CGPoint, @ViewBuilder content: () -> some View) -> some View {
         content()
             .frame(width: diameter, height: diameter)
             .shadow(color: .black.opacity(0.75), radius: diameter * 0.04, x: diameter * 0.012, y: diameter * 0.035)
-            .offset(x: x, y: (size - diameter) / 2 + drop(x))
+            .position(centre)
     }
 }
 
@@ -118,14 +115,19 @@ struct SplitMix {
 }
 
 #Preview("Cluster") {
+    // In a row, the small instruments level with the large ones.
+    let size: CGFloat = 110
     InstrumentCluster(
         readings: DashReadings(
             rpm: 3150, peakRPM: 4400, speed: 26, voltage: 14.1, temperature: 52, advance: 31.4,
             trip: 12_340, odometer: 34_020
         ),
         maxRPM: 6000, redline: 5500, dialName: "TUNEDASH", speedUnit: .kilometersPerHour, temperatureUnit: .celsius,
-        size: 110
+        size: size,
+        large: CGPoint(x: size * 0.525, y: size / 2),
+        small: CGPoint(x: size * 1.355, y: size / 2)
     )
+    .frame(width: size * 3.3, height: size)
     .padding()
     .background(Color(white: 0.05))
 }

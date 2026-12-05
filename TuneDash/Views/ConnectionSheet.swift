@@ -10,6 +10,7 @@ struct ConnectionSheet: View {
     @Binding var dialName: String
     @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
+    @AppStorage(BodyColour.storageKey) private var bodyColour = BodyColour.standard
     @Environment(\.openURL) private var openURL
     #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
@@ -147,10 +148,13 @@ struct ConnectionSheet: View {
                     Label("Recordings", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
             }
+            ColorPicker(selection: Binding(get: { bodyColour.color }, set: { bodyColour = BodyColour($0) }), supportsOpacity: false) {
+                Label("Body colour", systemImage: "car.side")
+            }
         } header: {
             Text("Speed and recordings")
         } footer: {
-            Text("The speed comes from the iPhone's GPS. Record on the dashboard saves the drive as a GPX file: the track, the speed and the ignition's readings. Your location stays on this device.")
+            Text("The speed comes from the iPhone's GPS. Record on the dashboard saves the drive as a GPX file: the track, the speed and the ignition's readings. Your location stays on this device. When a recording plays back, you see your car's body colour over the dash.")
         }
     }
 
