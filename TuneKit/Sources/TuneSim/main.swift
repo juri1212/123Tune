@@ -14,20 +14,25 @@ struct Options {
     var ble = true
     var tcp = true
     var serialPort = SerialProfile.brsp
+    var engineRunning = true
 
     static let usage = """
-    usage: tune-sim [--profile drive|sweep|idle|<rpm>] [--hz <rate>] [--port <tcp port>] [--raytac] [--no-ble] [--no-tcp]
+    usage: tune-sim [--profile drive|sweep|idle|<rpm>] [--hz <rate>] [--port <tcp port>] [--raytac] [--engine-off] [--no-ble] [--no-tcp]
 
       --profile   engine behavior (default: drive)
       --hz        live-data bursts per second (default: 10; the upstream simulator uses 1)
       --port      TCP port for the iOS Simulator (default: 12300)
       --raytac    offer the Nordic UART service of units with a Raytac module,
                   instead of BRSP (BlueRadios module)
+      --engine-off
+                  start with the engine stopped: like the real unit, no live
+                  data then, only replies to commands (v@ gives battery and temp)
       --no-ble    don't advertise over Bluetooth
       --no-tcp    don't listen on TCP
 
     While running, type a command and press return:
       drive | sweep | idle | <rpm>   change the engine profile
+      engine off | engine on         stop or start the engine
       t | + | -                      tuning mode toggle / advance +1° / -1°
       q                              quit
     """
@@ -51,6 +56,7 @@ struct Options {
                 guard let profile = EngineModel.Profile(argument: value(arg)) else { fail("unknown profile") }
                 options.profile = profile
             case "--raytac": options.serialPort = .nordicUART
+            case "--engine-off": options.engineRunning = false
             case "--no-ble": options.ble = false
             case "--no-tcp": options.tcp = false
             case "-h", "--help":
@@ -102,14 +108,21 @@ final class Simulator {
     private var timer: DispatchSourceTimer?
     private var stdinSource: DispatchSourceRead?
     private var ticks = 0
+    /// The 123\TUNE+ streams live data only while the engine turns. The
+    /// official app reads battery and temperature with `v@` otherwise.
+    private var engineRunning: Bool
+    /// The profile to go back to when the engine starts again.
+    private var runningProfile: EngineModel.Profile
 
     init(options: Options) {
         self.options = options
-        ignition = SimulatedIgnition(profile: options.profile)
+        engineRunning = options.engineRunning
+        runningProfile = options.profile
+        ignition = SimulatedIgnition(profile: options.engineRunning ? options.profile : .hold(0))
     }
 
     func start() {
-        console.log("tune-sim: simulated 123\\TUNE+ · profile \(options.profile.label) · \(options.rate.formatted()) Hz · firmware \(SimulatedIgnition.firmware)")
+        console.log("tune-sim: simulated 123\\TUNE+ · profile \(options.profile.label) · \(options.rate.formatted()) Hz · firmware \(SimulatedIgnition.firmware)\(engineRunning ? "" : " · engine off")")
 
         if options.tcp {
             let server = TCPServer()
@@ -150,12 +163,14 @@ final class Simulator {
         ignition.engine.step(dt)
         ticks += 1
 
-        let frames = ignition.liveFrames().map(\.bytes)
-        if tcp?.isStreaming == true {
-            tcp?.send(frames.flatMap { $0 })
-        }
-        if ble?.isStreaming == true {
-            ble?.send(frames)
+        if engineRunning {
+            let frames = ignition.liveFrames().map(\.bytes)
+            if tcp?.isStreaming == true {
+                tcp?.send(frames.flatMap { $0 })
+            }
+            if ble?.isStreaming == true {
+                ble?.send(frames)
+            }
         }
 
         if ticks % max(1, Int(options.rate / 4)) == 0 {
@@ -167,6 +182,7 @@ final class Simulator {
             )
             if engine.limiterActive { line += "  LIMIT" }
             if ignition.map.tuningMode { line += "  TUNING \(Int(ignition.map.tuningOffset))°" }
+            if !engineRunning { line += "  ENGINE OFF, not streaming" }
             line += "  │ \(ignition.engine.profile.label) │ tcp \(tcp?.clientCount ?? 0) · ble \(ble?.subscriberCount ?? 0)"
             console.status(line)
         }
@@ -223,10 +239,19 @@ final class Simulator {
             received([TuneCommand.tuningAdvanceDown], via: "console") { _ in }
         case "help", "?":
             console.log(Options.usage)
+        case "engine off":
+            engineRunning = false
+            ignition.engine.profile = .hold(0)
+            console.log("engine off: no live data, only replies to commands")
+        case "engine on":
+            engineRunning = true
+            ignition.engine.profile = runningProfile
+            console.log("engine on: profile \(runningProfile.label)")
         default:
             if let profile = EngineModel.Profile(argument: input) {
-                ignition.engine.profile = profile
-                console.log("profile: \(profile.label)")
+                runningProfile = profile
+                if engineRunning { ignition.engine.profile = profile }
+                console.log("profile: \(profile.label)\(engineRunning ? "" : " (once the engine runs)")")
             } else {
                 console.log("unknown command \"\(input)\" (type help)")
             }

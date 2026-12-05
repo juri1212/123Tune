@@ -37,9 +37,10 @@ Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simu
 | `--hz <n>` | data bursts per second (default 10; the upstream simulator uses 1) |
 | `--port <n>` | TCP port (default 12300) |
 | `--raytac` | offer the Nordic UART service of units with a Raytac module instead of BRSP |
+| `--engine-off` | start with the ignition on and the engine stopped: no live data, only replies to `\r` and `v@`, like a real unit |
 | `--no-ble` / `--no-tcp` | turn off one transport |
 
-While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-` (tuning mode), or `q`, then press return.
+While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `engine off`/`engine on`, `t`/`+`/`-` (tuning mode), or `q`, then press return.
 
 Instead of running the scheme in Xcode, you can build the current checkout and launch it in a simulator from the command line (set `SIM` to any device from `xcrun simctl list devices available`):
 
@@ -163,13 +164,14 @@ Lines also go to the unified log (subsystem = bundle ID), so Console.app shows t
 `123Tune-plus-Simulator` needs Linux with bluez 5.50, or an ESP32 board on the 2019 Arduino core. Neither runs on a Mac, and the iOS Simulator can't reach Bluetooth anyway. `tune-sim` is a Swift port of its protocol and device behavior:
 
 - **GATT**: BRSP service `DA2B84F1-…`. `rx` `BF03260C-…` takes writes, `tx` `18CDA784-…` sends notifications, and the `mode` characteristic takes `0x01` for data mode. With `--raytac`, the Nordic UART service `6E400001-…` instead: `rx` `6E400002-…`, `tx` `6E400003-…`, no mode.
-- **Live frames**: 5 bytes each, `[channel, hexHi, hexLo, checksum, ' ']`. Channels are `0` rpm (×50), `1` advance (×0.2°), `2` MAP kPa, `3` temperature (−30 °C), `4` tuning mode, `5` coil current, `A` voltage and `B` status. The checksum is `id + 0x10 + (hi − '0') + (lo − '0')`.
-- **Commands**: `\r` (echo), `v@\r` (version, voltage, temperature, pressure) and the tuning keys `t`/`a`/`r`. Curve read/write (`10@\r` …) is not ported yet.
+- **Live frames**: 5 bytes each, `[channel, hexHi, hexLo, checksum, ' ']`. Channels are `0` rpm (×50), `1` advance (×0.2°), `2` MAP kPa, `3` temperature (−30 °C), `4` tuning mode, `5` coil current, `A` voltage and `B` status. The checksum is `id + 0x10 + (hi − '0') + (lo − '0')`. The official app (8.2.5) checks `((id + hi + lo) & 0x3F) + '0'` instead; the two agree for every value of channels `0`–`3` and differ only for implausible values of `4`, `5`, `A` and `B` ([#33](https://github.com/juri1212/123Tune/issues/33)). The debug log reports every frame-shaped run it rejects, with what both formulas give.
+- **Commands**: `\r` (echo), `v@\r` (version, voltage, temperature, pressure) and the tuning keys `t`/`a`/`r`. Curve read/write (`10@\r` …) is not ported yet. `$` keep-alives are ignored.
+- **Engine off**: a real unit seems to stream live frames only while the engine turns. The official app (8.2.5) counts 2 s without data as idle and then reads `v@`, which is where its battery and temperature come from with the engine off. TuneDash asks for `v@` every 2 s while idle, as often as the official app did in a log from a real unit. iOS shares one connection between apps, so while the official app is open TuneDash also sees its replies; the debug log leaves those out, since `11@` returns the PIN. Like the official app, it also sends `$` on connect, every 1.65 s, after every `\r` of the running stream and at the end of each command.
 - **Advance**: computed from the upstream simulator's default RPM and MAP curves, plus the tuning offset.
 
 ## Safety
 
-The dashboard is read-only. It sends only `\r` and the `v@` version request, never tuning or curve commands. The upstream author also reports an authentication weakness in the 123\TUNE+ itself (see its README).
+The dashboard is read-only. It sends only `$` keep-alives, `\r` and the `v@` version request, never tuning or curve commands. The upstream author also reports an authentication weakness in the 123\TUNE+ itself (see its README).
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 

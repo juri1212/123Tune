@@ -125,6 +125,8 @@ public enum TuneCommand {
     /// Carriage return; the ignition echoes it back.
     public static let wake: [UInt8] = [0x0D]
     /// `v@\r`: firmware version plus voltage, temperature and pressure.
+    /// The official app sends it once the live stream goes quiet, which is
+    /// how it shows battery and temperature while the engine is off.
     public static let versionRequest: [UInt8] = Array("v@\r".utf8)
 
     // Tuning-mode commands change ignition timing on a running engine.
@@ -133,6 +135,15 @@ public enum TuneCommand {
     public static let tuningAdvanceUp: UInt8 = 0x61   // 'a'
     public static let tuningAdvanceDown: UInt8 = 0x72 // 'r'
 
-    /// `$` keep-alive the official app pads its writes with.
+    /// `$` keep-alive. Over Bluetooth the official app (8.2.5) sends it on
+    /// connect before the first `\r`, every `keepAliveInterval`, after every
+    /// `\r` it receives while the engine runs, and at the end of each command.
     public static let keepAlive: UInt8 = 0x24
+    /// Seconds between the official app's timed keep-alives.
+    public static let keepAliveInterval = 1.65
+
+    /// `command` as the official app writes it, with a keep-alive at the end.
+    public static func withKeepAlive(_ command: [UInt8]) -> [UInt8] {
+        command + [keepAlive]
+    }
 }

@@ -361,7 +361,8 @@ struct LaunchView: View {
         case .retrying(let reason):
             return reason
         case .connected:
-            return model.isStale ? "Waiting for data" : "Live data arriving"
+            guard model.isStale else { return "Live data arriving" }
+            return model.isEngineOff ? "Engine not running: battery and temperature only" : "Waiting for data"
         }
     }
 

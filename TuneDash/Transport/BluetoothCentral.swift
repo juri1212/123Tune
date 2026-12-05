@@ -266,6 +266,10 @@ final class BLELink: NSObject, TuneLink {
     private var rx: CBCharacteristic?
     private var finished = false
     private var connectedAt: Date?
+    /// Writes the device confirmed. Keep-alives go out every second or so,
+    /// so only the first few confirmations are logged; failures always are.
+    private var acknowledgedWrites = 0
+    private static let loggedAcknowledgements = 3
     /// Set while the link lists a device that has no known serial port, before it gives up.
     private var survey: Survey?
 
@@ -487,8 +491,12 @@ extension BLELink: CBPeripheralDelegate {
         let role = self.role(of: characteristic)
         if let error {
             central.log("Write to \(role) failed: \(DebugLog.describe(error))")
-        } else {
-            central.log("Write to \(role) acknowledged")
+            return
+        }
+        acknowledgedWrites += 1
+        if acknowledgedWrites <= Self.loggedAcknowledgements {
+            let more = acknowledgedWrites == Self.loggedAcknowledgements ? " (later ones aren't logged)" : ""
+            central.log("Write to \(role) acknowledged\(more)")
         }
     }
 
