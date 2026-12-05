@@ -22,6 +22,8 @@ struct DriveMap: UIViewRepresentable {
     @Binding var following: Bool
     /// Each change zooms out to the whole route, flat and north up.
     let showAllRequest: Int
+    /// Satellite imagery with the road names over it, rather than the standard map.
+    var satellite = false
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -29,9 +31,8 @@ struct DriveMap: UIViewRepresentable {
         let coordinator = context.coordinator
         let map = FittingMapView()
         map.delegate = coordinator
-        let configuration = MKStandardMapConfiguration(elevationStyle: .realistic)
-        configuration.pointOfInterestFilter = .excludingAll
-        map.preferredConfiguration = configuration
+        map.preferredConfiguration = Self.configuration(satellite: satellite)
+        context.coordinator.satellite = satellite
         map.showsCompass = true
         map.showsScale = true
         map.isPitchEnabled = true
@@ -60,6 +61,10 @@ struct DriveMap: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        if satellite != coordinator.satellite {
+            coordinator.satellite = satellite
+            map.preferredConfiguration = Self.configuration(satellite: satellite)
+        }
         if coordinator.marker.coordinate.latitude != position.latitude || coordinator.marker.coordinate.longitude != position.longitude {
             coordinator.marker.coordinate = position
         }
@@ -74,8 +79,23 @@ struct DriveMap: UIViewRepresentable {
         coordinator.wasFollowing = following
     }
 
+    /// The standard map or satellite imagery, in 3D where Apple has it, without points of
+    /// interest either way.
+    private static func configuration(satellite: Bool) -> MKMapConfiguration {
+        if satellite {
+            let configuration = MKHybridMapConfiguration(elevationStyle: .realistic)
+            configuration.pointOfInterestFilter = .excludingAll
+            return configuration
+        }
+        let configuration = MKStandardMapConfiguration(elevationStyle: .realistic)
+        configuration.pointOfInterestFilter = .excludingAll
+        return configuration
+    }
+
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: DriveMap
+        /// The kind of map showing, to swap it only when it changes.
+        var satellite = false
         let marker = MKPointAnnotation()
         var showAllRequest: Int
         /// `following` at the last update, to animate into the driver's view.
