@@ -21,14 +21,28 @@ public struct SimulatedIgnition: Sendable {
 
     /// One burst of live data, in the order the real unit sends it.
     public func liveFrames() -> [LiveFrame] {
+        var live = LiveData()
+        live.rpm = engine.rpm
+        live.advance = advance
+        live.manifoldPressure = engine.manifoldPressure
+        live.temperature = engine.temperature
+        live.tuningMode = map.tuningMode
+        live.coilCurrent = engine.coilCurrent
+        live.voltage = engine.voltage
+        return Self.liveFrames(live)
+    }
+
+    /// One burst carrying `live`, as the real unit would send it: for replaying
+    /// recorded readings. Missing readings go out as zero.
+    public static func liveFrames(_ live: LiveData) -> [LiveFrame] {
         [
-            LiveFrame(channel: .rpm, value: TuneScale.encodeRPM(engine.rpm)),
-            LiveFrame(channel: .advance, value: TuneScale.encodeAdvance(advance)),
-            LiveFrame(channel: .manifoldPressure, value: TuneScale.encodePressure(engine.manifoldPressure)),
-            LiveFrame(channel: .temperature, value: TuneScale.encodeTemperature(engine.temperature)),
-            LiveFrame(channel: .tuningMode, value: map.tuningMode ? 0x11 : 0x10),
-            LiveFrame(channel: .coilCurrent, value: TuneScale.encodeCurrent(engine.coilCurrent)),
-            LiveFrame(channel: .voltage, value: TuneScale.encodeVoltage(engine.voltage)),
+            LiveFrame(channel: .rpm, value: TuneScale.encodeRPM(live.rpm ?? 0)),
+            LiveFrame(channel: .advance, value: TuneScale.encodeAdvance(live.advance ?? 0)),
+            LiveFrame(channel: .manifoldPressure, value: TuneScale.encodePressure(live.manifoldPressure ?? 0)),
+            LiveFrame(channel: .temperature, value: TuneScale.encodeTemperature(live.temperature ?? 0)),
+            LiveFrame(channel: .tuningMode, value: live.tuningMode == true ? 0x11 : 0x10),
+            LiveFrame(channel: .coilCurrent, value: TuneScale.encodeCurrent(live.coilCurrent ?? 0)),
+            LiveFrame(channel: .voltage, value: TuneScale.encodeVoltage(live.voltage ?? 0)),
             LiveFrame(channel: .status, value: 0x45),
         ]
     }

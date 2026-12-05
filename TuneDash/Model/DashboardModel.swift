@@ -73,6 +73,8 @@ final class DashboardModel {
     private(set) var isStale = true
     /// RPM frames received in the last second.
     private(set) var updateRate = 0
+    /// The demo engine's road speed in m/s, nil outside demo mode.
+    private(set) var demoSpeed: Double?
 
     let bluetooth = BluetoothCentral()
     let location = LocationTracker()
@@ -167,10 +169,12 @@ final class DashboardModel {
 
     /// Starts a GPX recording, asking for location access first if needed.
     /// The recording keeps its GPS fixes while the user is in another app.
-    /// In demo mode it records nothing, and saves a sample drive when it stops.
+    /// In demo mode the gauges play the sample drive, and stopping saves the
+    /// part that was played.
     func startRecording() {
         guard !isDemo else {
             recorder.startDemo(creator: Self.appVersion)
+            if let drive = DemoDrive.timeline { demoLink?.play(drive) }
             return
         }
         location.requestAccess()
@@ -179,6 +183,9 @@ final class DashboardModel {
     }
 
     func stopRecording() -> DriveRecorder.Summary? {
+        guard recorder.session?.isDemo != true else {
+            return recorder.stopDemo(played: demoLink?.stopPlaying() ?? 0)
+        }
         location.keepsRunningInBackground(false)
         return recorder.stop()
     }
@@ -186,8 +193,10 @@ final class DashboardModel {
     /// A demo recording ends with the demo, and saves the sample drive.
     private func stopDemoRecording() {
         guard recorder.session?.isDemo == true else { return }
-        _ = recorder.stop()
+        _ = stopRecording()
     }
+
+    private var demoLink: DemoLink? { link as? DemoLink }
 
     private func record(_ fix: CLLocation) {
         guard recorder.isRecording else { return }
@@ -222,7 +231,7 @@ final class DashboardModel {
         case .simulator(let host, let port): TCPLink(host: host, port: port)
         #endif
         case .bluetooth(let id, let name): bluetooth.makeLink(id: id, name: name)
-        case .demo: DemoLink()
+        case .demo: makeDemoLink()
         }
         link.onEvent = { [weak self] event in self?.handle(event) }
         self.link = link
@@ -235,10 +244,17 @@ final class DashboardModel {
         link.open()
     }
 
+    private func makeDemoLink() -> DemoLink {
+        let link = DemoLink()
+        link.onSpeed = { [weak self] speed in self?.demoSpeed = speed }
+        return link
+    }
+
     private func closeLink() {
         retry?.cancel()
         retry = nil
         link?.onEvent = nil
+        (link as? DemoLink)?.onSpeed = nil
         link?.close()
         link = nil
     }
@@ -320,6 +336,7 @@ final class DashboardModel {
         peakRPM = 0
         isStale = true
         lastFrameAt = nil
+        demoSpeed = nil
     }
 
     private static var savedTarget: ConnectionTarget? {

@@ -47,8 +47,8 @@ nonisolated struct Recording: Identifiable, Equatable, Sendable {
 /// launch closes the file and keeps every complete point. Finished
 /// recordings then move to iCloud Drive when it's on (see `RecordingCloud`).
 ///
-/// In demo mode nothing is recorded: stopping saves a sample drive that comes
-/// with the app (see `startDemo`).
+/// In demo mode nothing is recorded: the gauges play a sample drive that comes
+/// with the app, and stopping saves the part that was played (see `startDemo`).
 @Observable
 final class DriveRecorder {
     struct Session: Equatable {
@@ -121,8 +121,8 @@ final class DriveRecorder {
     }
 
     /// Starts a demo recording, for trying TuneDash without a car or GPS:
-    /// nothing is recorded, and stopping saves the sample drive that comes
-    /// with the app, timed to end at that moment.
+    /// nothing is recorded, and `stopDemo` saves the sample drive that comes
+    /// with the app, as far as it was played, timed to end at that moment.
     func startDemo(creator: String) {
         guard session == nil else { return }
         demoCreator = creator
@@ -153,14 +153,16 @@ final class DriveRecorder {
         self.session = session
     }
 
-    /// Closes the file, or removes it if no fix arrived. A demo recording
-    /// saves the sample drive.
+    /// Ends a demo recording and saves the first `played` seconds of the sample drive.
+    func stopDemo(played: TimeInterval) -> Summary? {
+        guard session?.isDemo == true else { return nil }
+        session = nil
+        return saveDemoDrive(played: played)
+    }
+
+    /// Closes the file, or removes it if no fix arrived.
     func stop() -> Summary? {
-        guard let session else { return nil }
-        if session.isDemo {
-            self.session = nil
-            return saveDemoDrive()
-        }
+        guard let session, !session.isDemo else { return nil }
         guard let file, let url = session.url else { return nil }
         let summary = Summary(
             fileName: url.lastPathComponent,
@@ -199,20 +201,13 @@ final class DriveRecorder {
         if usesICloud { cloud.upload(except: session?.url) }
     }
 
-    /// Writes the sample drive with its times moved to end now, as if it had
-    /// just been recorded.
-    private func saveDemoDrive() -> Summary? {
-        let points: [TrackPoint]
-        do {
-            guard let template = Bundle.main.url(forResource: "DemoDrive", withExtension: "gpx") else {
-                throw CocoaError(.fileNoSuchFile)
-            }
-            points = try GPX.read(contentsOf: template).segments.flatMap { $0 }
-        } catch {
-            DebugLog.log(.recording, "Couldn't read the demo drive: \(DebugLog.describe(error))")
-            return nil
-        }
-        guard let first = points.first, let last = points.last else { return nil }
+    /// Writes the first `played` seconds of the sample drive, with its times
+    /// moved to end now, as if it had just been recorded.
+    private func saveDemoDrive(played: TimeInterval) -> Summary? {
+        guard let drive = DemoDrive.timeline else { return nil }
+        let count = drive.elapsed.count { $0 <= played }
+        let points = Array(drive.points.prefix(max(1, count)))
+        let first = points[0], last = points[points.count - 1]
         let shift = Date.now.timeIntervalSince(last.time)
         let start = first.time.addingTimeInterval(shift)
         var text = GPX.header(
@@ -221,14 +216,9 @@ final class DriveRecorder {
             source: "TuneDash demo: a sample drive with simulated speed and ignition data. Route © OpenStreetMap contributors",
             time: start
         )
-        var distance = 0.0
-        var previous: CLLocation?
         for var point in points {
             point.time.addTimeInterval(shift)
             text += GPX.point(point)
-            let location = CLLocation(latitude: point.latitude, longitude: point.longitude)
-            distance += previous.map { location.distance(from: $0) } ?? 0
-            previous = location
         }
         text += GPX.footer
 
@@ -240,12 +230,12 @@ final class DriveRecorder {
         let summary = Summary(
             fileName: url.lastPathComponent,
             duration: last.time.timeIntervalSince(first.time),
-            distance: distance,
+            distance: drive.distances[points.count - 1],
             points: points.count,
             ignitionPoints: points.count { $0.ignition != nil },
             isDemo: true
         )
-        DebugLog.log(.recording, "Demo recording stopped, saved the sample drive as \(summary.fileName)")
+        DebugLog.log(.recording, "Demo recording stopped, saved \(points.count) points of the sample drive as \(summary.fileName)")
         return summary
     }
 
