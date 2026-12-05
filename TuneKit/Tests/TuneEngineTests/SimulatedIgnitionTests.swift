@@ -31,6 +31,53 @@ struct SimulatedIgnitionTests {
         #expect((18...70).contains(live.temperature ?? 0))
     }
 
+    /// The demo's speed readout: pulls away, tops out around 90 km/h, stops again.
+    @Test func driveCycleHasRoadSpeed() {
+        var engine = EngineModel(profile: .drive, rpmLimit: 4650)
+        var speeds: [Double] = []
+        for _ in 0..<1200 {
+            engine.step(0.1)
+            speeds.append(engine.speed)
+        }
+        #expect(speeds.allSatisfy { (0...26).contains($0) })
+        #expect(speeds.max()! > 24)
+        // No jumps at the shifts: at most a hard pull's worth in 0.1 s.
+        for (previous, speed) in zip(speeds, speeds.dropFirst()) {
+            #expect(abs(speed - previous) < 1)
+        }
+        // Stands for the blips at the end of each cycle, and at the start.
+        #expect(speeds.filter { $0 == 0 }.count > 100)
+
+        var idle = EngineModel(profile: .idle, rpmLimit: 4650)
+        idle.step(0.1)
+        #expect(idle.speed == 0)
+    }
+
+    /// The demo replays recorded readings through these frames.
+    @Test func encodesGivenReadings() {
+        var live = LiveData()
+        live.rpm = 3150
+        live.advance = 28.5
+        live.manifoldPressure = 64
+        live.temperature = 54
+        live.voltage = 13.8
+        live.coilCurrent = 2.9
+        live.tuningMode = false
+        var decoder = TuneStreamDecoder()
+        var decoded = LiveData()
+        for message in decoder.feed(SimulatedIgnition.liveFrames(live).flatMap(\.bytes)) {
+            guard case .live(let frame) = message else { continue }
+            decoded.apply(frame)
+        }
+        #expect(abs((decoded.rpm ?? 0) - 3150) < 30)
+        #expect(abs((decoded.advance ?? 0) - 28.5) <= 0.5)
+        #expect(decoded.manifoldPressure == 64)
+        #expect(decoded.temperature == 54)
+        #expect(abs((decoded.voltage ?? 0) - 13.8) < 0.1)
+        #expect(abs((decoded.coilCurrent ?? 0) - 2.9) < 0.1)
+        #expect(decoded.tuningMode == false)
+    }
+
     @Test func answersWakeAndVersion() {
         var ignition = SimulatedIgnition(profile: .idle)
         guard case .respond(let echo, _) = ignition.handle(TuneCommand.wake) else {

@@ -71,7 +71,7 @@ struct DriveSummaryCard: View {
         if !summary.isSaved {
             return "No GPS fix arrived, so no file was kept. Try outdoors, with a clear view of the sky."
         }
-        if summary.isDemo { return "A sample run up the Kesselberg hairpins, with simulated readings." }
+        if summary.isDemo { return "The sample run up the Kesselberg hairpins, as far as it got, with simulated readings." }
         if summary.ignitionPoints == 0 { return "Recorded without ignition data." }
         if summary.ignitionPoints < summary.points {
             return "\(summary.ignitionPoints) of \(summary.points) points have ignition data."

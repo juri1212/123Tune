@@ -53,7 +53,7 @@ struct DriveTile: View {
                     .font(Vintage.font(.caption, size: 11))
                     .tracking(1.2)
                     .foregroundStyle(Vintage.ivory.opacity(0.55))
-                Text(session?.isDemo == true ? "Saves the sample drive" : "Saves the drive as GPX")
+                Text(session?.isDemo == true ? "Saves the drive so far" : "Saves the drive as GPX")
                     .font(Vintage.font(.footnote, size: 13))
                     .foregroundStyle(Vintage.ivory.opacity(0.8))
                     .lineLimit(2)

@@ -74,11 +74,13 @@ struct DashboardView: View {
 
     private var driveTile: some View {
         DriveTile(
-            speed: model.location.speed,
-            access: model.location.access,
+            // The demo shows the simulated car's speed, whatever GPS says.
+            speed: model.isDemo ? model.demoSpeed : model.location.speed,
+            access: model.isDemo ? .allowed : model.location.access,
             unit: speedUnit,
             session: model.recorder.session,
             onSpeedTap: {
+                guard !model.isDemo else { return }
                 switch model.location.access {
                 case .notDetermined: model.location.requestAccess()
                 case .denied, .approximate: showingLocationOff = true
