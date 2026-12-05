@@ -55,7 +55,7 @@ Recording writes to the app's Documents folder. Tap a recording under **Connecti
 | `gpxtpx:speed` | GPS ground speed in m/s, left out when the fix has none |
 | `gpxtpx:course` | direction of travel in degrees from true north, left out when unknown |
 
-Fixes less accurate than 50 m are left out. A pause of more than 10 seconds between fixes, for example while the app was in the background, starts a new `trkseg`.
+Fixes less accurate than 50 m are left out. A pause of more than 10 seconds between fixes, for example while the GPS had no reception, starts a new `trkseg`.
 
 ## Ignition readings
 

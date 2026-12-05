@@ -137,13 +137,16 @@ final class DashboardModel {
     }
 
     /// Starts a GPX recording, asking for location access first if needed.
+    /// The recording keeps its GPS fixes while the user is in another app.
     func startRecording() {
         location.requestAccess()
+        location.keepsRunningInBackground(true)
         recorder.start(creator: Self.appVersion, source: recordingSource)
     }
 
     func stopRecording() -> DriveRecorder.Summary? {
-        recorder.stop()
+        location.keepsRunningInBackground(false)
+        return recorder.stop()
     }
 
     private func record(_ fix: CLLocation) {
