@@ -15,6 +15,34 @@ public struct SimulatedIgnition: Sendable {
         engine = EngineModel(profile: profile, rpmLimit: map.rpmLimit)
     }
 
+    /// Whether the ignition key is on. With it off the real unit has no power:
+    /// it neither advertises nor sends anything.
+    public private(set) var isPoweredOn = true
+
+    /// Turns the key off. The unit forgets tuning mode, as it does without power.
+    public mutating func powerOff() {
+        guard isPoweredOn else { return }
+        isPoweredOn = false
+        map.tuningMode = false
+        map.tuningOffset = 0
+    }
+
+    /// Turns the key on; the engine starts from a standstill.
+    public mutating func powerOn() {
+        guard !isPoweredOn else { return }
+        isPoweredOn = true
+        engine.restart()
+    }
+
+    /// Advances the engine by `dt` seconds, or lets it cool while the key is off.
+    public mutating func step(_ dt: Double) {
+        if isPoweredOn {
+            engine.step(dt)
+        } else {
+            engine.park(dt)
+        }
+    }
+
     public var advance: Double {
         map.advance(rpm: engine.rpm, manifoldPressure: engine.manifoldPressure)
     }

@@ -19,6 +19,7 @@ final class BLEPeripheral: NSObject {
     private var backlog: [Data] = []
     private var splitter = CommandSplitter()
     private var servicesAdded = false
+    private var isPoweredOn = true
 
     init(profile: SerialProfile) {
         self.profile = profile
@@ -43,8 +44,28 @@ final class BLEPeripheral: NSObject {
         }
     }
 
+    /// Stops advertising and removes the service, as a unit without power
+    /// disappears. macOS can't drop a connected central, but its subscriptions
+    /// end with the service.
+    func powerOff() {
+        isPoweredOn = false
+        manager.stopAdvertising()
+        manager.removeAllServices()
+        servicesAdded = false
+        tx = nil
+        subscriberCount = 0
+        backlog.removeAll()
+        splitter = CommandSplitter()
+    }
+
+    /// Adds the service and advertises again.
+    func powerOn() {
+        isPoweredOn = true
+        if manager.state == .poweredOn { buildServices() }
+    }
+
     private func buildServices() {
-        guard !servicesAdded else { return }
+        guard isPoweredOn, !servicesAdded else { return }
         servicesAdded = true
 
         var characteristics: [CBMutableCharacteristic] = []

@@ -38,8 +38,12 @@ Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simu
 | `--port <n>` | TCP port (default 12300) |
 | `--raytac` | offer the Nordic UART service of units with a Raytac module instead of BRSP |
 | `--no-ble` / `--no-tcp` | turn off one transport |
+| `--off` | start with the ignition off |
+| `--cycle <on>:<off>` | switch the ignition on for `<on>` seconds, then off for `<off>` seconds, over and over (e.g. `60:10`) |
 
-While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-` (tuning mode), or `q`, then press return.
+While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-` (tuning mode), `off`/`on` (ignition), or `q`, then press return.
+
+With the ignition off, `tune-sim` behaves like a unit without power: it drops connected clients, refuses new TCP connections and stops advertising over Bluetooth, while the engine cools down. Switching it on again starts the engine from a standstill, so you can test how the app loses the car and finds it again. Scripts and test agents can switch it with signals: `pkill -USR1 -x tune-sim` turns it off, `pkill -USR2 -x tune-sim` on. macOS can't drop a Bluetooth central from the Mac's side, so an iPhone connected over Bluetooth may stay linked for a while; the service goes away and the data stops.
 
 Instead of running the scheme in Xcode, you can build the current checkout and launch it in a simulator from the command line (set `SIM` to any device from `xcrun simctl list devices available`):
 
