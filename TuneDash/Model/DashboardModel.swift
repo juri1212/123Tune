@@ -95,6 +95,10 @@ final class DashboardModel {
     /// True while the gauges show the simulated engine instead of a car.
     var isDemo: Bool { target == .demo }
 
+    /// The unit that's saved to reconnect to, such as the car the demo
+    /// disconnected. Nil if none was chosen.
+    var savedTarget: ConnectionTarget? { Self.savedTarget }
+
     @ObservationIgnored private var link: TuneLink?
     @ObservationIgnored private var decoder = TuneStreamDecoder()
     @ObservationIgnored private var lastFrameAt: Date?

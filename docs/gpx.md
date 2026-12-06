@@ -59,7 +59,7 @@ Fixes less accurate than 50 m are left out. A pause of more than 10 seconds betw
 
 ## Ignition readings
 
-Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too. A recording never takes readings from the demo's simulated engine. Recording in demo mode instead saves the played part of a sample drive whose readings are made up as well; its track's `src` starts with `TuneDash demo`.
+Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too. A recording never takes readings from the demo's simulated engine. Recording in demo mode instead saves the played part of a sample drive whose readings are made up as well; its track's `src` starts with `TuneDash demo`, its track `type` is `demo`, and its file name has ` (demo)` after the start time, such as `Drive 2026-12-01 07-55-12 (demo).gpx`. The recordings list marks it as a demo by that name. Its times run from when Record was tapped.
 
 | Element | Unit | Resolution | Channel |
 |---|---|---|---|

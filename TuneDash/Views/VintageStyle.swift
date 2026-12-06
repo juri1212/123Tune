@@ -14,6 +14,8 @@ enum Vintage {
     static let ruby = Color(red: 0.95, green: 0.12, blue: 0.08)
     static let amber = Color(red: 1.0, green: 0.62, blue: 0.12)
     static let lamp = Color(red: 0.35, green: 0.9, blue: 0.4)
+    /// Demo mode's lamp, so the simulated engine is never taken for the car.
+    static let demo = Color(red: 0.62, green: 0.55, blue: 1.0)
 
     static func font(_ size: CGFloat) -> Font {
         .custom("Futura-Medium", fixedSize: size)

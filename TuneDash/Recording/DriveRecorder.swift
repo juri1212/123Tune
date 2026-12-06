@@ -28,6 +28,9 @@ nonisolated struct Recording: Identifiable, Equatable, Sendable {
     /// readings but no track. Known from the file name, so it also works for a
     /// recording that's still only in iCloud.
     var hasTrack: Bool { !GPXFile.isWithoutTrack(name: name) }
+    /// The sample drive saved by a demo recording, not one of the car's.
+    /// Known from the file name, so it also works for a file only in iCloud.
+    var isDemo: Bool { RecordingName.isDemo(name: name) }
 
     /// The start comes from the file name when it's one of ours: iCloud
     /// doesn't always keep the creation date on the other devices.
@@ -56,7 +59,8 @@ nonisolated struct Recording: Identifiable, Equatable, Sendable {
 /// recordings then move to iCloud Drive when it's on (see `RecordingCloud`).
 ///
 /// In demo mode nothing is recorded: the gauges play a sample drive that comes
-/// with the app, and stopping saves the part that was played (see `startDemo`).
+/// with the app, and stopping saves the part that was played, marked as a demo
+/// (see `startDemo`).
 @Observable
 final class DriveRecorder {
     struct Session: Equatable {
@@ -148,7 +152,7 @@ final class DriveRecorder {
 
     /// Starts a demo recording, for trying TuneDash without a car or GPS:
     /// nothing is recorded, and `stopDemo` saves the sample drive that comes
-    /// with the app, as far as it was played, timed to end at that moment.
+    /// with the app, as far as it was played, timed from this moment.
     func startDemo(creator: String) {
         guard session == nil else { return }
         demoCreator = creator
@@ -213,9 +217,9 @@ final class DriveRecorder {
 
     /// Ends a demo recording and saves the first `played` seconds of the sample drive.
     func stopDemo(played: TimeInterval) -> Summary? {
-        guard session?.isDemo == true else { return nil }
-        session = nil
-        return saveDemoDrive(played: played)
+        guard let session, session.isDemo else { return nil }
+        self.session = nil
+        return saveDemoDrive(startedAt: session.startedAt, played: played)
     }
 
     /// Closes the file, or removes it if neither a fix nor readings arrived.
@@ -269,41 +273,39 @@ final class DriveRecorder {
         if usesICloud { cloud.upload(except: session?.url) }
     }
 
-    /// Writes the first `played` seconds of the sample drive, with its times
-    /// moved to end now, as if it had just been recorded.
-    private func saveDemoDrive(played: TimeInterval) -> Summary? {
+    /// Writes the first `played` seconds of the sample drive, timed from
+    /// `start`, when Record was tapped, and marked as a demo in its name and
+    /// track type. Its length in the list runs from `start` to now, as for any
+    /// recording.
+    private func saveDemoDrive(startedAt start: Date, played: TimeInterval) -> Summary? {
         guard let drive = DemoDrive.timeline else { return nil }
-        let count = drive.elapsed.count { $0 <= played }
-        let points = Array(drive.points.prefix(max(1, count)))
-        let first = points[0], last = points[points.count - 1]
-        let shift = Date.now.timeIntervalSince(last.time)
-        let start = first.time.addingTimeInterval(shift)
+        let points = drive.clip(played: played, startingAt: start)
         var text = GPX.header(
             creator: demoCreator,
             name: "Demo drive " + start.formatted(date: .abbreviated, time: .shortened),
             source: "TuneDash demo: a sample drive with simulated speed and ignition data. Route © OpenStreetMap contributors",
+            type: GPX.demoType,
             time: start
         )
-        for var point in points {
-            point.time.addTimeInterval(shift)
+        for point in points {
             text += GPX.point(point)
         }
         text += GPX.footer
 
-        let url = GPXFile.newURL(startingAt: start)
+        let url = GPXFile.newURL(startingAt: start, isDemo: true)
         GPXFile.write(text, to: url, created: start) { [weak self] in
             self?.reload()
             self?.cloud.upload(except: self?.session?.url)
         }
         let summary = Summary(
             fileName: url.lastPathComponent,
-            duration: last.time.timeIntervalSince(first.time),
+            duration: Date.now.timeIntervalSince(start),
             distance: drive.distances[points.count - 1],
             points: points.count,
             ignitionPoints: points.count { $0.ignition != nil },
             isDemo: true
         )
-        DebugLog.log(.recording, "Demo recording stopped, saved \(points.count) points of the sample drive as \(summary.fileName)")
+        DebugLog.log(.recording, "Demo recording stopped after \(Int(summary.duration)) s, saved \(points.count) points of the sample drive as \(summary.fileName)")
         return summary
     }
 
@@ -450,9 +452,10 @@ nonisolated final class GPXFile: @unchecked Sendable {
         }
     }
 
-    /// `Drive 2026-12-01 07-55-12.gpx`, in local time, with a number added if taken.
-    static func newURL(startingAt date: Date) -> URL {
-        let stem = "Drive \(nameFormatter().string(from: date))"
+    /// `Drive 2026-12-01 07-55-12.gpx`, in local time, with a number added if
+    /// taken; `Drive 2026-12-01 07-55-12 (demo).gpx` for a demo recording.
+    static func newURL(startingAt date: Date, isDemo: Bool = false) -> URL {
+        let stem = RecordingName.stem(startingAt: date, isDemo: isDemo)
         var url = directory.appending(path: "\(stem).gpx")
         var number = 2
         while FileManager.default.fileExists(atPath: url.path) {
@@ -462,18 +465,9 @@ nonisolated final class GPXFile: @unchecked Sendable {
         return url
     }
 
-    private static func nameFormatter() -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        return formatter
-    }
-
     /// The start of a recording named by `newURL`, such as `Drive 2026-12-01 07-55-12 2.gpx`.
     static func startDate(fromName name: String) -> Date? {
-        guard name.hasPrefix("Drive "), name.count >= 25 else { return nil }
-        let stamp = name.dropFirst(6).prefix(19)
-        return nameFormatter().date(from: String(stamp))
+        RecordingName.startDate(fromName: name)
     }
 
     /// The `.gpx` files in Documents, newest first.

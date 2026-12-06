@@ -14,6 +14,7 @@ struct SettingsSheet: View {
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
     @AppStorage(BodyColour.storageKey) private var bodyColour = BodyColour.standard
     @Environment(\.openURL) private var openURL
+    @State private var confirmingDemo = false
     #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
     @AppStorage("simulator.port") private var port = 12300
@@ -121,19 +122,37 @@ struct SettingsSheet: View {
                 }
             } else {
                 Button {
-                    model.startDemo()
-                    dismiss()
+                    // Don't drop a live car without asking.
+                    if model.status == .connected, model.target != nil {
+                        confirmingDemo = true
+                    } else {
+                        model.startDemo()
+                        dismiss()
+                    }
                 } label: {
                     Label("Try the demo", systemImage: "play.circle")
+                }
+                .confirmationDialog(
+                    "Disconnect \(model.target?.title ?? "the car") for the demo?",
+                    isPresented: $confirmingDemo,
+                    titleVisibility: .visible
+                ) {
+                    Button("Start demo") {
+                        model.startDemo()
+                        dismiss()
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The gauges will show a simulated engine instead of your car. It reconnects by itself when you end the demo.")
                 }
             }
         } header: {
             Text("Demo")
         } footer: {
             if model.isDemo {
-                Text("The gauges show a simulated engine, not your car, and Record saves a sample drive instead of your own. Ending the demo reconnects to your 123\\TUNE+, if you chose one. Sample drive route © OpenStreetMap contributors.")
+                Text("The gauges show a simulated engine, not your car, and Record saves a sample drive instead of your own. Your 123\\TUNE+ stays disconnected until you end the demo, then reconnects by itself. Sample drive route © OpenStreetMap contributors.")
             } else {
-                Text("No car at hand? A simulated engine drives the gauges, and Record saves a sample drive, so you can look around.")
+                Text("No car at hand? A simulated engine drives the gauges, and Record saves a sample drive, so you can look around. A connected car is disconnected until the demo ends.")
             }
         }
     }
