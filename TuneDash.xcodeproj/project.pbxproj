@@ -10,6 +10,7 @@
 		7A1E00000000000000000101 /* TuneProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000301 /* TuneProtocol */; };
 		7A1E00000000000000000102 /* TuneTrack in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000303 /* TuneTrack */; };
 		7A1E00000000000000000103 /* TuneEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000304 /* TuneEngine */; };
+		7A1E00000000000000000104 /* TuneDashCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000305 /* TuneDashCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -45,6 +46,7 @@
 				7A1E00000000000000000101 /* TuneProtocol in Frameworks */,
 				7A1E00000000000000000102 /* TuneTrack in Frameworks */,
 				7A1E00000000000000000103 /* TuneEngine in Frameworks */,
+				7A1E00000000000000000104 /* TuneDashCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -90,6 +92,7 @@
 				7A1E00000000000000000301 /* TuneProtocol */,
 				7A1E00000000000000000303 /* TuneTrack */,
 				7A1E00000000000000000304 /* TuneEngine */,
+				7A1E00000000000000000305 /* TuneDashCore */,
 			);
 			productName = TuneDash;
 			productReference = 7A1E00000000000000000201 /* TuneDash.app */;
@@ -327,6 +330,10 @@
 		7A1E00000000000000000304 /* TuneEngine */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TuneEngine;
+		};
+		7A1E00000000000000000305 /* TuneDashCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TuneDashCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

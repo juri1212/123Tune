@@ -15,6 +15,7 @@ struct SettingsSheet: View {
     @AppStorage(BodyColour.storageKey) private var bodyColour = BodyColour.standard
     @Environment(\.openURL) private var openURL
     @State private var confirmingDemo = false
+    @State private var confirmingDisconnect = false
     #if TCP_LINK
     @AppStorage("simulator.host") private var host = "localhost"
     @AppStorage("simulator.port") private var port = 12300
@@ -23,6 +24,8 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                connectionSection
+
                 Section {
                     if BluetoothCentral.isSupported {
                         bluetoothRows
@@ -79,15 +82,6 @@ struct SettingsSheet: View {
                         Label("Debug log", systemImage: "doc.text.magnifyingglass")
                     }
                 }
-
-                if model.target != nil, !model.isDemo {
-                    Section {
-                        Button("Disconnect", role: .destructive) {
-                            model.disconnect()
-                            dismiss()
-                        }
-                    }
-                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -111,6 +105,65 @@ struct SettingsSheet: View {
                 model.bluetooth.stopScan()
             }
         }
+    }
+
+    /// What TuneDash is connected to, and Disconnect while that's a live car.
+    private var connectionSection: some View {
+        let summary = model.connectionSummary
+        return Section {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Circle()
+                    .fill(summary.color.opacity(summary.isLit ? 1 : 0.5))
+                    .frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.title)
+                    Text(connectionDetail(summary))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let target = model.target, !model.isDemo {
+                if model.status == .connected {
+                    Button("Disconnect", role: .destructive) {
+                        confirmingDisconnect = true
+                    }
+                    .confirmationDialog(
+                        "Disconnect \(target.title)?",
+                        isPresented: $confirmingDisconnect,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Disconnect", role: .destructive) {
+                            model.disconnect()
+                            dismiss()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("The gauges stop, and TuneDash won't reconnect by itself. To connect again, choose it in Settings.")
+                    }
+                } else {
+                    // Nothing is connected, so there's nothing to disconnect, only
+                    // the reconnect attempts to stop.
+                    Button("Stop reconnecting") {
+                        model.disconnect()
+                    }
+                }
+            }
+        } header: {
+            Text("Connection")
+        }
+    }
+
+    /// The device and the link under the status title, such as `123\TUNE+ ·
+    /// Bluetooth · Live data`.
+    private func connectionDetail(_ summary: ConnectionSummary) -> String {
+        if summary.isDemo { return summary.subtitle }
+        guard model.target != nil else { return "Choose your 123\\TUNE+ below, or try the demo" }
+        var parts: [String] = []
+        if let target = model.target, summary.title != target.title { parts.append(target.title) }
+        if let kind = summary.connectionKind { parts.append(kind) }
+        parts.append(summary.subtitle)
+        return parts.joined(separator: " · ")
     }
 
     private var demoSection: some View {

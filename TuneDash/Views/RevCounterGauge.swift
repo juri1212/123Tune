@@ -3,7 +3,8 @@ import SwiftUI
 /// Rev counter modelled on a 1950s Smiths chronometric instrument: polished chrome bezel,
 /// dished charcoal face with squared off-white numerals (×100 r/min), a silver-white centre
 /// disc carrying the maker's name and a ladder-hatched danger sector, and a chrome hub cap.
-/// A red tell-tale needle holds the peak and a jewel lights at the redline. With no data the
+/// A red tell-tale needle holds the peak (faded while it's only held, with no live data)
+/// and a jewel lights at the redline. With no data the
 /// needle drops back below zero onto its stop pin, like an instrument with the ignition off.
 struct RevCounterGauge: View {
     var rpm: Double
@@ -11,6 +12,9 @@ struct RevCounterGauge: View {
     var redline: Double
     var peakRPM: Double
     var isLive: Bool
+    /// True when the peak is from before the engine or link went quiet. It's
+    /// drawn faded then, so it can't be mistaken for a reading.
+    var isPeakHeld = false
     /// Printed where the maker's name goes; empty for a plain dial.
     var dialName: String = Self.defaultDialName
 
@@ -48,11 +52,12 @@ struct RevCounterGauge: View {
     /// Thin red peak-hold needle that stays where the main needle last peaked.
     private func telltale(_ r: CGFloat) -> some View {
         NeedleShape(tail: 0, root: 0.01, tip: 0.005, length: 0.7)
-            .fill(Vintage.ruby.opacity(0.9))
+            .fill(Vintage.ruby.opacity(isPeakHeld ? 0.3 : 0.9))
             .frame(width: 2 * r, height: 2 * r)
             .shadow(color: .black.opacity(0.5), radius: r * 0.008, x: r * 0.006, y: r * 0.012)
             .rotationEffect(scale.angle(peakRPM))
             .animation(.easeOut(duration: 0.25), value: peakRPM)
+            .animation(.easeInOut(duration: 0.6), value: isPeakHeld)
     }
 }
 
@@ -138,6 +143,12 @@ private struct Dial: View {
 
 #Preview("8000 scale, no data") {
     RevCounterGauge(rpm: 0, maxRPM: 8000, redline: 5500, peakRPM: 0, isLive: false)
+        .padding()
+        .background(Color.black)
+}
+
+#Preview("Engine off, peak held") {
+    RevCounterGauge(rpm: 0, maxRPM: 8000, redline: 5500, peakRPM: 4400, isLive: false, isPeakHeld: true)
         .padding()
         .background(Color.black)
 }

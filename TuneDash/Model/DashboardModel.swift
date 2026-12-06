@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Observation
+import TuneDashCore
 import TuneProtocol
 import UIKit
 
@@ -74,7 +75,8 @@ final class DashboardModel {
     private(set) var status: LinkStatus = .disconnected
     private(set) var target: ConnectionTarget?
     private(set) var firmware: String?
-    private(set) var peakRPM = 0.0
+    /// The rev counter's peak for the current drive. See `PeakHold`.
+    private(set) var peak = PeakHold()
     /// True when no live frame arrived in the last two seconds.
     private(set) var isStale = true
     /// True while the ignition answers `v@` but streams nothing, as it does
@@ -88,6 +90,12 @@ final class DashboardModel {
     let bluetooth = BluetoothCentral()
     let location = LocationTracker()
     let recorder = DriveRecorder()
+
+    var peakRPM: Double { peak.rpm }
+    /// True while a peak is shown but no live rpm arrives: engine or ignition
+    /// off, or the link is down. The dashboard fades the peak then, so it
+    /// can't pass for a reading; after `PeakHold.defaultExpiry` it's cleared.
+    var isPeakHeld: Bool { peak.hasPeak && (isStale || status != .connected) }
 
     /// While connected or recording, the screen stays on.
     var keepsScreenOn: Bool { status == .connected || recorder.isRecording }
@@ -192,7 +200,15 @@ final class DashboardModel {
     }
 
     func resetPeak() {
-        peakRPM = isStale ? 0 : (live.rpm ?? 0)
+        peak.reset(toLive: isStale ? nil : live.rpm, at: .now)
+    }
+
+    /// Clears the peak once no live rpm has come for a while, so an old one
+    /// isn't there the next time the app opens. Runs every second, and when
+    /// the app comes back to the foreground, before the first tick.
+    func expirePeak(at now: Date = .now) {
+        guard peak.expire(at: now) else { return }
+        DebugLog.log(.data, "Peak cleared: no live rpm for \(Int(peak.expiry)) s")
     }
 
     /// Starts a GPX recording, asking for location access first if needed.
@@ -382,7 +398,7 @@ final class DashboardModel {
             }
             guard frame.channel == .rpm, let rpm = live.rpm else { return }
             framesThisSecond += 1
-            if rpm > peakRPM { peakRPM = rpm }
+            peak.record(rpm, at: .now)
         case .version(let report):
             // Logged once per quiet spell; the gauges show the rest.
             if !isEngineOff || report.firmware != firmware {
@@ -412,6 +428,7 @@ final class DashboardModel {
         updateRate = framesThisSecond
         framesThisSecond = 0
         let now = Date.now
+        expirePeak(at: now)
         let stale = lastFrameAt.map { now.timeIntervalSince($0) > Self.idleAfter } ?? true
         if stale != isStale {
             isStale = stale
@@ -428,7 +445,7 @@ final class DashboardModel {
     private func clearReadings() {
         live = LiveData()
         firmware = nil
-        peakRPM = 0
+        peak.reset()
         isStale = true
         lastFrameAt = nil
         resetIdleState()
