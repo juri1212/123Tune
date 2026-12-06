@@ -37,9 +37,14 @@ Then open `TuneDash.xcodeproj` and run the **TuneDash** scheme on an iPhone simu
 | `--hz <n>` | data bursts per second (default 10; the upstream simulator uses 1) |
 | `--port <n>` | TCP port (default 12300) |
 | `--raytac` | offer the Nordic UART service of units with a Raytac module instead of BRSP |
+| `--engine-off` | start with the ignition on and the engine stopped: no live data, only replies to `\r` and `v@`, like a real unit |
 | `--no-ble` / `--no-tcp` | turn off one transport |
+| `--off` | start with the ignition off |
+| `--cycle <on>:<off>` | switch the ignition on for `<on>` seconds, then off for `<off>` seconds, over and over (e.g. `60:10`) |
 
-While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `t`/`+`/`-` (tuning mode), or `q`, then press return.
+While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `engine off`/`engine on`, `t`/`+`/`-` (tuning mode), `off`/`on` (ignition), or `q`, then press return.
+
+`engine off` keeps the ignition on with the engine stopped. With the ignition off, `tune-sim` behaves like a unit without power: it drops connected clients, refuses new TCP connections and stops advertising over Bluetooth, while the engine cools down. Switching it on again starts the engine from a standstill, so you can test how the app loses the car and finds it again. Scripts and test agents can switch it with signals: `pkill -USR1 -x tune-sim` turns it off, `pkill -USR2 -x tune-sim` on. macOS can't drop a Bluetooth central from the Mac's side, so an iPhone connected over Bluetooth may stay linked for a while; the service goes away and the data stops.
 
 Instead of running the scheme in Xcode, you can build the current checkout and launch it in a simulator from the command line (set `SIM` to any device from `xcrun simctl list devices available`):
 
@@ -57,7 +62,7 @@ Run it from the repository root. The build goes to `build/`, which git ignores.
 
 ## On a real iPhone
 
-The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as a real unit (BRSP, or Nordic UART with `--raytac`). Run the app on an iPhone, tap the antenna button and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
+The iOS Simulator has no Bluetooth, so `tune-sim` also advertises over Bluetooth LE as `123\TUNE+`, with the same GATT layout as a real unit (BRSP, or Nordic UART with `--raytac`). Run the app on an iPhone, tap the gear button, which opens Settings, and pick the device. The first run of `tune-sim` with BLE asks for Bluetooth permission for your terminal app.
 
 To run on a device under your own Apple account, set your team under *Signing & Capabilities* and change the bundle ID (`com.be4th.TuneDash`).
 
@@ -71,7 +76,7 @@ Every launch opens on a launch screen that waits for the 123\TUNE+ and fades to 
 
 Once there are recordings, the launch screen lists the latest three under *Recent drives*, right under the connection status, with *See all* beside the heading for the full list; a drive opens full screen. That's for an iPad or a Mac, which is mostly for watching drives synced from the iPhone rather than for connecting. While a drive or the list is open, the launch screen doesn't hand over to the dashboard, even if the unit connects; closing them does.
 
-**Try the demo**, on the launch screen and under *Connection → Demo*, runs a simulated engine inside the app: `tune-sim`'s drive cycle (`TuneKit/Sources/TuneEngine`), encoded into the same frames a real unit sends, so the decoder, gauges and recordings work as they do with the car. It's there to try TuneDash without a car, and for App Review. The status badge reads *Demo · Simulated engine*. The demo is never saved as the device: *End demo*, or the next launch, goes back to the saved unit. The demo ships in Release builds; it has nothing to do with the TCP link.
+**Try the demo**, on the launch screen and under *Settings → Demo*, runs a simulated engine inside the app: `tune-sim`'s drive cycle (`TuneKit/Sources/TuneEngine`), encoded into the same frames a real unit sends, so the decoder, gauges and recordings work as they do with the car. It's there to try TuneDash without a car, and for App Review. The status badge reads *Demo · Simulated engine*. The demo is never saved as the device: *End demo*, or the next launch, goes back to the saved unit. The demo ships in Release builds; it has nothing to do with the TCP link.
 
 The speed readout shows the simulated car's speed in the demo, geared to the engine's revs, instead of GPS.
 
@@ -79,11 +84,11 @@ The speed readout shows the simulated car's speed in the demo, geared to the eng
 
 ## GPS speed and recording
 
-The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tapping it, or **Record**, asks for location access the first time. The unit (km/h or mph) is under *Connection → Speed and recordings*.
+The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tapping it, or **Record**, asks for location access the first time. The unit (km/h or mph) is under *Settings → Speed and recordings*.
 
 **Record** saves the drive as a GPX file, one track point per GPS fix (about once a second): position, time, speed and course, plus rpm, advance, manifold pressure, temperature, voltage, coil current and tuning mode while live data is arriving. Speed and course use Garmin's TrackPointExtension, so most GPX tools show them; the ignition's readings are in a namespace of their own. [docs/gpx.md](docs/gpx.md) describes the format.
 
-Recordings are in the app's Documents folder. The map button on the dashboard, or *Connection → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). With iCloud Drive on, finished recordings move to *iCloud Drive › TuneDash* and show up on the user's other devices, so a drive recorded on the iPhone can be watched on the iPad. Recording itself always writes to the device first (see [docs/gpx.md](docs/gpx.md#icloud-drive)). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
+Recordings are in the app's Documents folder. The Recordings button on the dashboard, or *Settings → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). With iCloud Drive on, finished recordings move to *iCloud Drive › TuneDash* and show up on the user's other devices, so a drive recorded on the iPhone can be watched on the iPad. Recording itself always writes to the device first (see [docs/gpx.md](docs/gpx.md#icloud-drive)). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
 
 ### Playing back a drive
 
@@ -146,7 +151,7 @@ The archive is built unsigned and signed during export, so the runner needs no d
 
 ## Debug log
 
-The app keeps a debug log, including in TestFlight builds. To see or share it, open the antenna button and tap **Debug log**. **Share log** sends one text file, for example by AirDrop, Mail or Messages. **Add marker** writes a numbered line, so you can find a moment later, such as starting the engine.
+The app keeps a debug log, including in TestFlight builds. To see or share it, tap the gear button on the dashboard and then **Debug log**. **Share log** sends one text file, for example by AirDrop, Mail or Messages. **Add marker** writes a numbered line, so you can find a moment later, such as starting the engine.
 
 The log records:
 
@@ -163,13 +168,14 @@ Lines also go to the unified log (subsystem = bundle ID), so Console.app shows t
 `123Tune-plus-Simulator` needs Linux with bluez 5.50, or an ESP32 board on the 2019 Arduino core. Neither runs on a Mac, and the iOS Simulator can't reach Bluetooth anyway. `tune-sim` is a Swift port of its protocol and device behavior:
 
 - **GATT**: BRSP service `DA2B84F1-…`. `rx` `BF03260C-…` takes writes, `tx` `18CDA784-…` sends notifications, and the `mode` characteristic takes `0x01` for data mode. With `--raytac`, the Nordic UART service `6E400001-…` instead: `rx` `6E400002-…`, `tx` `6E400003-…`, no mode.
-- **Live frames**: 5 bytes each, `[channel, hexHi, hexLo, checksum, ' ']`. Channels are `0` rpm (×50), `1` advance (×0.2°), `2` MAP kPa, `3` temperature (−30 °C), `4` tuning mode, `5` coil current, `A` voltage and `B` status. The checksum is `id + 0x10 + (hi − '0') + (lo − '0')`.
-- **Commands**: `\r` (echo), `v@\r` (version, voltage, temperature, pressure) and the tuning keys `t`/`a`/`r`. Curve read/write (`10@\r` …) is not ported yet.
+- **Live frames**: 5 bytes each, `[channel, hexHi, hexLo, checksum, ' ']`. Channels are `0` rpm (×50), `1` advance (×0.2°), `2` MAP kPa, `3` temperature (−30 °C), `4` tuning mode, `5` coil current, `A` voltage and `B` status. The checksum is `id + 0x10 + (hi − '0') + (lo − '0')`. The official app (8.2.5) checks `((id + hi + lo) & 0x3F) + '0'` instead; the two agree for every value of channels `0`–`3` and differ only for implausible values of `4`, `5`, `A` and `B` ([#33](https://github.com/juri1212/123Tune/issues/33)). The debug log reports every frame-shaped run it rejects, with what both formulas give.
+- **Commands**: `\r` (echo), `v@\r` (version, voltage, temperature, pressure) and the tuning keys `t`/`a`/`r`. Curve read/write (`10@\r` …) is not ported yet. `$` keep-alives are ignored.
+- **Engine off**: a real unit seems to stream live frames only while the engine turns. The official app (8.2.5) counts 2 s without data as idle and then reads `v@`, which is where its battery and temperature come from with the engine off. TuneDash asks for `v@` every 2 s while idle, as often as the official app did in a log from a real unit. iOS shares one connection between apps, so while the official app is open TuneDash also sees its replies; the debug log leaves those out, since `11@` returns the PIN. Like the official app, it also sends `$` on connect, every 1.65 s, after every `\r` of the running stream and at the end of each command.
 - **Advance**: computed from the upstream simulator's default RPM and MAP curves, plus the tuning offset.
 
 ## Safety
 
-The dashboard is read-only. It sends only `\r` and the `v@` version request, never tuning or curve commands. The upstream author also reports an authentication weakness in the 123\TUNE+ itself (see its README).
+The dashboard is read-only. It sends only `$` keep-alives, `\r` and the `v@` version request, never tuning or curve commands. The upstream author also reports an authentication weakness in the 123\TUNE+ itself (see its README).
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 

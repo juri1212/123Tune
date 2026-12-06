@@ -307,6 +307,11 @@ struct TrackTimelineTests {
         #expect(timeline.skippingGap(60) == 120)
         #expect(timeline.sample(atElapsed: 60).ignition == nil)
         #expect(timeline.turnRate(atElapsed: 30) == nil)
+
+        // Every moment recorded, in order, and where the stretches break.
+        #expect(timeline.recordedElapsed == [0, 10, 20, 25, 30, 35, 40, 50, 120, 130])
+        #expect(timeline.recordedElapsed.indices.map(timeline.continuesRecording(at:))
+            == [false, true, true, true, true, true, true, true, false, true])
     }
 
     /// No fix yet when the recording starts: the readings come first, and the

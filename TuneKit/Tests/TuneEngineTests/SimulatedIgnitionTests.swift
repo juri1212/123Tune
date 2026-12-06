@@ -96,4 +96,31 @@ struct SimulatedIgnitionTests {
         }
         #expect(version.firmware == SimulatedIgnition.firmware)
     }
+
+    /// tune-sim's ignition switch: off stops the engine and lets it cool, on
+    /// starts it again from a standstill.
+    @Test func ignitionOffAndOn() {
+        var ignition = SimulatedIgnition(profile: .drive)
+        _ = ignition.handle([TuneCommand.tuningToggle])
+        for _ in 0..<1200 { ignition.step(0.1) }
+        let warm = ignition.engine.temperature
+        #expect(ignition.engine.rpm > 0)
+
+        ignition.powerOff()
+        #expect(!ignition.isPoweredOn)
+        #expect(!ignition.map.tuningMode)
+        for _ in 0..<600 { ignition.step(0.1) }
+        #expect(ignition.engine.rpm == 0)
+        #expect(ignition.engine.speed == 0)
+        #expect(ignition.engine.coilCurrent == 0)
+        #expect(ignition.engine.temperature < warm)
+        let cooled = ignition.engine.temperature
+
+        ignition.powerOn()
+        #expect(ignition.engine.rpm == 0)
+        #expect(ignition.engine.temperature == cooled)
+        // Idles within a couple of seconds, at the start of the drive cycle.
+        for _ in 0..<20 { ignition.step(0.1) }
+        #expect((700...1000).contains(ignition.engine.rpm))
+    }
 }

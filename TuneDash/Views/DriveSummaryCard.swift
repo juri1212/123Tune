@@ -34,7 +34,7 @@ struct DriveSummaryCard: View {
                     stat("DISTANCE", summary.hasTrack ? unit.distance(meters: summary.distance) : "No GPS")
                     Spacer(minLength: 0)
                     Button(action: onShowRecordings) {
-                        Label("View", systemImage: "map")
+                        Label("View", systemImage: DashboardView.recordingsSymbol)
                             .font(Vintage.font(.subheadline, size: 15))
                             .padding(.vertical, -4)
                             .padding(.horizontal, -6)

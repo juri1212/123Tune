@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 ///
 /// Every line goes to the unified log (Console.app shows it while the iPhone
 /// is plugged into a Mac) and to a file in Application Support, which
-/// Connection → Debug log shares as a text file. That also works in TestFlight
+/// Settings → Debug log shares as a text file. That also works in TestFlight
 /// and App Store builds. The file rotates at 4 MB and one older file is kept,
 /// so the log stays under about 8 MB.
 final class DebugLog {

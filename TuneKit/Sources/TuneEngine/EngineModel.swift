@@ -165,6 +165,26 @@ public struct EngineModel: Sendable {
         coilCurrent = rpm < 100 ? 0 : max(0, 3.1 - rpm / 8000 * 0.7 + noise(0.05))
     }
 
+    /// The ignition is switched off: the engine stands and cools down towards
+    /// ambient over a quarter of an hour or so.
+    public mutating func park(_ dt: Double) {
+        rpm = 0
+        speed = 0
+        manifoldPressure = 100
+        coilCurrent = 0
+        limiterActive = false
+        voltage = 12.4
+        temperature += (18 - temperature) * min(1, dt / 600)
+    }
+
+    /// The ignition is switched on again: the profile starts over from a
+    /// standstill, at whatever temperature the engine has cooled to.
+    public mutating func restart() {
+        time = 0
+        rpm = 0
+        speed = 0
+    }
+
     /// Starts the profile over from the given state, so the needles move on
     /// from where something else left them rather than jump.
     public mutating func carryOn(from live: LiveData, speed: Double) {

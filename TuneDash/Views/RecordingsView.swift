@@ -19,13 +19,8 @@ struct RecordingsView: View {
                     ForEach(recorder.recordings) { recording in
                         row(recording, isRecording: recording.url == recorder.session?.url)
                     }
-                    .onDelete { offsets in
-                        for recording in offsets.map({ recorder.recordings[$0] }) {
-                            recorder.delete(recording)
-                        }
-                    }
                 } footer: {
-                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. Tap one to replay it on the map, or swipe right to share it. \(storageNote(usesICloud: recorder.usesICloud))")
+                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. Tap one to replay it on the map, or swipe right to share it. Swipe left to delete one; that can't be undone. \(storageNote(usesICloud: recorder.usesICloud))")
                 }
             }
         }
@@ -44,7 +39,6 @@ struct RecordingsView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
-            .deleteDisabled(true)
         } else {
             NavigationLink {
                 DriveViewer(recording: recording)
@@ -77,6 +71,13 @@ struct RecordingsView: View {
                     shareLink(recording)
                         .tint(.blue)
                 }
+            }
+            // No full-swipe delete: swiping only reveals the button.
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    model.recorder.delete(recording)
+                }
+                .tint(.red)
             }
         }
     }

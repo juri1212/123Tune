@@ -77,6 +77,15 @@ public struct TrackTimeline: Sendable {
     public var hasPosition: Bool { !points.isEmpty }
     /// Readings recorded without a fix.
     public let samplesWithoutFix: Int
+    /// Seconds from the start to every moment recorded, points and readings
+    /// without a fix, in time order.
+    public var recordedElapsed: [TimeInterval] { entryElapsed }
+
+    /// Whether moments `i - 1` and `i` of `recordedElapsed` are one stretch of
+    /// recording rather than either side of a gap.
+    public func continuesRecording(at i: Int) -> Bool {
+        i > 0 && i < entries.count && connected(i - 1, i)
+    }
 
     /// Readings without a fix further apart than this, from each other or
     /// from a point, leave a gap in between, as between segments.

@@ -19,7 +19,7 @@ struct LaunchView: View {
     @AppStorage("gauge.maxRPM") private var maxRPM = 8000.0
     @AppStorage("gauge.redline") private var redline = 5500.0
     @AppStorage("gauge.dialName") private var dialName = RevCounterGauge.defaultDialName
-    @State private var showingConnection = false
+    @State private var showingSettings = false
     @State private var showingGuide = false
     @State private var browsing: Browse?
     /// True once the user went to pick a unit from here. On the first visit, only
@@ -113,8 +113,8 @@ struct LaunchView: View {
             }
         }
         .background(DashBackground())
-        .sheet(isPresented: $showingConnection) {
-            ConnectionSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
+        .sheet(isPresented: $showingSettings) {
+            SettingsSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
         }
         // Full screen: on an iPad or a Mac, a drive is nicer to watch big.
         .fullScreenCover(item: $browsing) { browse in
@@ -143,7 +143,7 @@ struct LaunchView: View {
             await sweep()
         }
         .onChange(of: model.status) { finishIfConnected() }
-        .onChange(of: showingConnection) { finishIfConnected() }
+        .onChange(of: showingSettings) { finishIfConnected() }
         .onChange(of: browsing) { finishIfConnected() }
     }
 
@@ -361,7 +361,8 @@ struct LaunchView: View {
         case .retrying(let reason):
             return reason
         case .connected:
-            return model.isStale ? "Waiting for data" : "Live data arriving"
+            guard model.isStale else { return "Live data arriving" }
+            return model.isEngineOff ? "Engine not running: battery and temperature only" : "Waiting for data"
         }
     }
 
@@ -378,7 +379,7 @@ struct LaunchView: View {
             if model.target == nil {
                 Button {
                     connectRequested = true
-                    showingConnection = true
+                    showingSettings = true
                 } label: {
                     Text("Connect your 123\\TUNE+")
                 }
@@ -423,7 +424,7 @@ struct LaunchView: View {
 
     /// Picking a unit, watching a drive or reading the guide.
     private var isBusy: Bool {
-        showingConnection || browsing != nil || (welcomeSeen && showingGuide)
+        showingSettings || browsing != nil || (welcomeSeen && showingGuide)
     }
 
     /// Needle and shift light run up and back once, like an instrument check.

@@ -2,7 +2,7 @@
 
 **Record** on the dashboard saves a drive as a [GPX 1.1](https://www.topografix.com/GPX/1/1/) file. Each GPS fix (about one per second) becomes a track point with the position, the GPS speed and the 123\TUNE+'s latest readings. Any GPX tool shows the track. Tools that read Garmin's TrackPointExtension also show the speed. The ignition's readings are in their own namespace, which this page describes.
 
-Recording writes to the app's Documents folder. Tap a recording under **Connection → Recordings** (or the map button on the dashboard) to play it back on a map with the dashboard, swipe right to share it, or open the folder in the Files app under *On My iPhone › TuneDash*. With iCloud Drive on, finished recordings move to iCloud Drive (see [iCloud Drive](#icloud-drive)).
+Recording writes to the app's Documents folder. Tap a recording with the **Recordings** button on the dashboard (or under **Settings → Recordings**) to play it back on a map with the dashboard, swipe right to share it, or open the folder in the Files app under *On My iPhone › TuneDash*. With iCloud Drive on, finished recordings move to iCloud Drive (see [iCloud Drive](#icloud-drive)).
 
 ## Example
 
