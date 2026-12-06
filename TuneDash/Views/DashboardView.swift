@@ -30,7 +30,7 @@ struct DashboardView: View {
                             Spacer(minLength: 0)
                             instruments
                             gaugeFooter
-                            driveArea
+                            driveTile
                         }
                         .frame(maxWidth: 380)
                     }
@@ -42,7 +42,7 @@ struct DashboardView: View {
                         gaugeFooter
                         Spacer(minLength: 0)
                         instruments
-                        driveArea
+                        driveTile
                     }
                 }
             }
@@ -111,41 +111,25 @@ struct DashboardView: View {
             },
             onStopTap: {
                 withAnimation(.snappy) { finishedRecording = model.stopRecording() }
-            }
+            },
+            summary: finishedRecording,
+            onShowRecordings: {
+                finishedRecording = nil
+                showingRecordings = true
+            },
+            onDismissSummary: { withAnimation(.snappy) { finishedRecording = nil } }
         )
         .frame(maxWidth: 480)
-    }
-
-    /// The drive tile, or for a while after a recording stops, what it saved.
-    @ViewBuilder
-    private var driveArea: some View {
-        if let summary = finishedRecording {
-            DriveSummaryCard(
-                summary: summary,
-                unit: speedUnit,
-                onShowRecordings: {
-                    finishedRecording = nil
-                    showingRecordings = true
-                },
-                onDismiss: { withAnimation(.snappy) { finishedRecording = nil } }
-            )
-            .frame(maxWidth: 480)
-            .transition(.asymmetric(
-                insertion: .scale(scale: 0.96).combined(with: .opacity),
-                removal: .opacity
-            ))
-            .sensoryFeedback(summary.isSaved ? .success : .warning, trigger: summary)
-            .task(id: summary) {
-                // Leave it up for VoiceOver users, who close it themselves.
-                guard !voiceOverEnabled else { return }
-                try? await Task.sleep(for: .seconds(8))
-                withAnimation(.snappy) {
-                    if finishedRecording == summary { finishedRecording = nil }
-                }
+        .sensoryFeedback(trigger: finishedRecording) { _, new in
+            new.map { $0.isSaved ? .success : .warning }
+        }
+        .task(id: finishedRecording) {
+            // Leave it up for VoiceOver users, who close it themselves.
+            guard let summary = finishedRecording, !voiceOverEnabled else { return }
+            try? await Task.sleep(for: .seconds(8))
+            withAnimation(.snappy) {
+                if finishedRecording == summary { finishedRecording = nil }
             }
-        } else {
-            driveTile
-                .transition(.opacity)
         }
     }
 
