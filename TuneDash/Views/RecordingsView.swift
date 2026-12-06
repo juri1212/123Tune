@@ -50,6 +50,12 @@ struct RecordingsView: View {
                             Image(systemName: "icloud.and.arrow.down")
                                 .accessibilityLabel("In iCloud, not downloaded yet")
                         }
+                        if !recording.hasTrack {
+                            Text("\(Image(systemName: "location.slash")) No GPS")
+                                .foregroundStyle(.orange)
+                                .accessibilityLabel("No GPS track, ignition data only")
+                            Text("·")
+                        }
                         Text(details(recording))
                     }
                     .font(.caption)

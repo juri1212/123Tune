@@ -5,17 +5,26 @@ import TuneProtocol
 /// the start, so a slider over either can find the position and the readings
 /// in between two points.
 ///
+/// The ignition's readings recorded without a GPS fix (`GPXTrack.samples`)
+/// play on the same clock: the gauges move on while the position holds. A
+/// recording made entirely without a fix has readings but no points.
+///
 /// Time runs on through the gaps between segments, as on the clock. Distance
 /// doesn't count the jump across a gap, like the recorder's own total.
 public struct TrackTimeline: Sendable {
     public struct Sample: Equatable, Sendable {
-        /// The last point at or before this moment.
+        /// The last point at or before this moment, or the first point before
+        /// the track starts; 0 when the drive has no points.
         public var index: Int
         public var time: Date
-        /// Seconds since the first point.
+        /// Seconds since the drive's start.
         public var elapsed: TimeInterval
         /// Meters from the start along the track.
         public var distance: Double
+        /// True on the track; false where GPS had no fix, where the position
+        /// is the last one known (or the first, before the track starts).
+        public var hasFix: Bool
+        /// Both 0 when the drive has no points (see `hasPosition`).
         public var latitude: Double
         public var longitude: Double
         public var elevation: Double?
@@ -29,8 +38,9 @@ public struct TrackTimeline: Sendable {
         public var peakRPM: Double
     }
 
+    /// The points with a position. Empty for a drive recorded without a fix.
     public let points: [TrackPoint]
-    /// Seconds from the first point to each point.
+    /// Seconds from the drive's start to each point.
     public let elapsed: [TimeInterval]
     /// Meters from the first point to each point, not counting gaps between segments.
     public let distances: [Double]
@@ -42,34 +52,95 @@ public struct TrackTimeline: Sendable {
     private let speeds: [Double?]
     private let courses: [Double?]
 
-    public var startTime: Date { points[0].time }
-    public var duration: TimeInterval { elapsed[elapsed.count - 1] }
-    public var totalDistance: Double { distances[distances.count - 1] }
-    public var segmentCount: Int { segmentIndex[segmentIndex.count - 1] + 1 }
-    /// True if at least one point has the ignition's readings.
-    public let hasIgnition: Bool
+    /// Every moment with readings or a position, points and samples, in time order.
+    private let entries: [Entry]
+    /// Seconds from the start to each entry.
+    private let entryElapsed: [TimeInterval]
+    /// Highest rpm up to and including each entry.
+    private let entryPeak: [Double]
 
-    /// Nil for a track without points.
+    private struct Entry: Sendable {
+        var ignition: LiveData?
+        /// Index into `points`, nil for a reading without a fix.
+        var point: Int?
+    }
+
+    /// The first point or reading.
+    public let startTime: Date
+    /// Seconds from the first to the last point or reading.
+    public var duration: TimeInterval { entryElapsed[entryElapsed.count - 1] }
+    public var totalDistance: Double { distances.last ?? 0 }
+    public var segmentCount: Int { segmentIndex.last.map { $0 + 1 } ?? 0 }
+    /// True if at least one point or reading has the ignition's readings.
+    public let hasIgnition: Bool
+    /// False for a drive recorded entirely without a GPS fix.
+    public var hasPosition: Bool { !points.isEmpty }
+    /// Readings recorded without a fix.
+    public let samplesWithoutFix: Int
+    /// Seconds from the start to every moment recorded, points and readings
+    /// without a fix, in time order.
+    public var recordedElapsed: [TimeInterval] { entryElapsed }
+
+    /// Whether moments `i - 1` and `i` of `recordedElapsed` are one stretch of
+    /// recording rather than either side of a gap.
+    public func continuesRecording(at i: Int) -> Bool {
+        i > 0 && i < entries.count && connected(i - 1, i)
+    }
+
+    /// Readings without a fix further apart than this, from each other or
+    /// from a point, leave a gap in between, as between segments.
+    public static let maxSampleGap: TimeInterval = 10
+
+    /// Nil for a track without points or readings.
     public init?(_ track: GPXTrack) {
         let segments = track.segments.filter { !$0.isEmpty }
-        guard let first = segments.first?.first else { return nil }
+        let samples = track.samples
+        let firstTimes = [segments.first?.first?.time, samples.first?.time].compactMap { $0 }
+        guard let start = firstTimes.min() else { return nil }
+        startTime = start
 
         var points: [TrackPoint] = []
         var elapsed: [TimeInterval] = []
         var distances: [Double] = []
         var segmentIndex: [Int] = []
-        var peaks: [Double] = []
         var distance = 0.0
-        var peak = 0.0
         for (number, segment) in segments.enumerated() {
             for (offset, point) in segment.enumerated() {
                 if offset > 0 { distance += Self.meters(from: segment[offset - 1], to: point) }
-                peak = max(peak, point.ignition?.rpm ?? 0)
                 points.append(point)
-                elapsed.append(point.time.timeIntervalSince(first.time))
+                elapsed.append(point.time.timeIntervalSince(start))
                 distances.append(distance)
                 segmentIndex.append(number)
+            }
+        }
+
+        // Points and samples merged by time; at the same moment the point comes first.
+        var entries: [Entry] = []
+        var entryElapsed: [TimeInterval] = []
+        var entryPeak: [Double] = []
+        var peaks: [Double] = []
+        var peak = 0.0
+        var p = 0, s = 0
+        while p < points.count || s < samples.count {
+            let takePoint = s == samples.count || (p < points.count && points[p].time <= samples[s].time)
+            let entry: Entry
+            let time: Date
+            if takePoint {
+                entry = Entry(ignition: points[p].ignition, point: p)
+                time = points[p].time
+            } else {
+                entry = Entry(ignition: samples[s].ignition, point: nil)
+                time = samples[s].time
+            }
+            peak = max(peak, entry.ignition?.rpm ?? 0)
+            entries.append(entry)
+            entryElapsed.append(time.timeIntervalSince(start))
+            entryPeak.append(peak)
+            if takePoint {
                 peaks.append(peak)
+                p += 1
+            } else {
+                s += 1
             }
         }
 
@@ -78,7 +149,11 @@ public struct TrackTimeline: Sendable {
         self.distances = distances
         self.segmentIndex = segmentIndex
         self.peakRPM = peaks
-        self.hasIgnition = points.contains { $0.ignition != nil }
+        self.entries = entries
+        self.entryElapsed = entryElapsed
+        self.entryPeak = entryPeak
+        self.hasIgnition = entries.contains { $0.ignition != nil }
+        self.samplesWithoutFix = samples.count
 
         // Fill in speed and course from the neighbours in the same segment.
         var speeds: [Double?] = []
@@ -97,37 +172,21 @@ public struct TrackTimeline: Sendable {
         self.courses = courses
     }
 
-    /// The position and readings `seconds` after the first point, between the
-    /// two points around it. In a gap between segments, the last point before
-    /// the gap holds.
+    /// The position and readings `seconds` after the start, between the two
+    /// points or readings around it. Where there's no fix, the last position
+    /// holds; in a gap without readings either, the readings are nil.
     public func sample(atElapsed seconds: TimeInterval) -> Sample {
         let t = min(max(seconds, 0), duration)
-        // Last point at or before t.
-        let i = lastIndex(in: elapsed, atMost: t)
-        let j = i + 1
-        guard j < points.count, segmentIndex[j] == segmentIndex[i], elapsed[j] > elapsed[i] else {
-            return sample(at: i, elapsed: t)
-        }
-        let f = (t - elapsed[i]) / (elapsed[j] - elapsed[i])
-        let a = points[i], b = points[j]
-        let ignition = Self.mix(a.ignition, b.ignition, f)
-        return Sample(
-            index: i,
-            time: a.time.addingTimeInterval(t - elapsed[i]),
-            elapsed: t,
-            distance: Self.mix(distances[i], distances[j], f),
-            latitude: Self.mix(a.latitude, b.latitude, f),
-            longitude: Self.mix(a.longitude, b.longitude, f),
-            elevation: Self.mix(a.elevation, b.elevation, f),
-            speed: Self.mix(speeds[i], speeds[j], f),
-            course: Self.mixAngle(courses[i], courses[j], f),
-            ignition: ignition,
-            peakRPM: max(peakRPM[i], ignition?.rpm ?? 0)
-        )
+        var sample = position(at: t)
+        let (ignition, peak) = readings(at: t)
+        sample.ignition = ignition
+        sample.peakRPM = peak
+        return sample
     }
 
-    /// Seconds after the first point when the track first reaches `meters` from the start.
+    /// Seconds after the start when the track first reaches `meters` from its start.
     public func elapsed(atDistance meters: Double) -> TimeInterval {
+        guard !points.isEmpty else { return 0 }
         guard meters > 0 else { return 0 }
         guard meters < totalDistance else {
             // The first point at the full distance, not a wait at the end.
@@ -140,23 +199,24 @@ public struct TrackTimeline: Sendable {
         return Self.mix(elapsed[i], elapsed[j], f)
     }
 
-    /// Playback skips the gaps between segments: inside one, the start of the next
-    /// segment; anywhere else, `seconds` itself.
+    /// Playback skips the gaps where nothing was recorded: inside one, the end
+    /// of the gap; anywhere else, `seconds` itself. Stretches with readings but
+    /// no fix aren't gaps.
     public func skippingGap(_ seconds: TimeInterval) -> TimeInterval {
-        let i = lastIndex(in: elapsed, atMost: seconds)
-        guard i + 1 < points.count, segmentIndex[i + 1] != segmentIndex[i], seconds > elapsed[i] else { return seconds }
-        return elapsed[i + 1]
+        let i = lastIndex(in: entryElapsed, atMost: seconds)
+        guard i + 1 < entries.count, !connected(i, i + 1), seconds > entryElapsed[i] else { return seconds }
+        return entryElapsed[i + 1]
     }
 
     /// How fast the car was turning at `seconds`, in degrees per second, positive to the
     /// right: the change of course from `window / 2` before to `window / 2` after. Nil
     /// when the course isn't known on both sides, below `minimumSpeed` (m/s), where GPS
-    /// courses wander, or across a gap between segments.
+    /// courses wander, or across a gap between segments or without a fix.
     public func turnRate(atElapsed seconds: TimeInterval, window: TimeInterval = 2, minimumSpeed: Double = 2) -> Double? {
         let before = sample(atElapsed: seconds - window / 2)
         let after = sample(atElapsed: seconds + window / 2)
         let interval = after.elapsed - before.elapsed
-        guard interval >= window / 4,
+        guard interval >= window / 4, before.hasFix, after.hasFix,
               segmentIndex[before.index] == segmentIndex[after.index],
               let from = before.course, let to = after.course,
               let v1 = before.speed, let v2 = after.speed, min(v1, v2) >= minimumSpeed
@@ -167,21 +227,81 @@ public struct TrackTimeline: Sendable {
         return delta / interval
     }
 
-    private func sample(at i: Int, elapsed t: TimeInterval) -> Sample {
-        let point = points[i]
+    // MARK: - Position and readings
+
+    /// Where the car was at `t`, without the readings.
+    private func position(at t: TimeInterval) -> Sample {
+        guard !points.isEmpty else {
+            return Sample(
+                index: 0, time: startTime.addingTimeInterval(t), elapsed: t, distance: 0, hasFix: false,
+                latitude: 0, longitude: 0, elevation: nil, speed: nil, course: nil, ignition: nil, peakRPM: 0
+            )
+        }
+        // Last point at or before t, or the first one before the track starts.
+        let i = lastIndex(in: elapsed, atMost: t)
+        let j = i + 1
+        guard t >= elapsed[i], j < points.count, segmentIndex[j] == segmentIndex[i], elapsed[j] > elapsed[i] else {
+            return position(at: i, elapsed: t)
+        }
+        let f = (t - elapsed[i]) / (elapsed[j] - elapsed[i])
+        let a = points[i], b = points[j]
         return Sample(
             index: i,
-            time: point.time.addingTimeInterval(t - elapsed[i]),
+            time: startTime.addingTimeInterval(t),
             elapsed: t,
-            distance: distances[i],
+            distance: Self.mix(distances[i], distances[j], f),
+            hasFix: true,
+            latitude: Self.mix(a.latitude, b.latitude, f),
+            longitude: Self.mix(a.longitude, b.longitude, f),
+            elevation: Self.mix(a.elevation, b.elevation, f),
+            speed: Self.mix(speeds[i], speeds[j], f),
+            course: Self.mixAngle(courses[i], courses[j], f),
+            ignition: nil,
+            peakRPM: 0
+        )
+    }
+
+    /// At point `i`, or holding it outside the track or in a gap.
+    private func position(at i: Int, elapsed t: TimeInterval) -> Sample {
+        let point = points[i]
+        let onPoint = t == elapsed[i]
+        return Sample(
+            index: i,
+            time: startTime.addingTimeInterval(t),
+            elapsed: t,
+            distance: t < elapsed[i] ? 0 : distances[i],
+            hasFix: onPoint,
             latitude: point.latitude,
             longitude: point.longitude,
             elevation: point.elevation,
-            speed: t > elapsed[i] && i + 1 < points.count ? nil : speeds[i],
+            speed: onPoint ? speeds[i] : nil,
             course: courses[i],
-            ignition: t > elapsed[i] && i + 1 < points.count ? nil : point.ignition,
-            peakRPM: peakRPM[i]
+            ignition: nil,
+            peakRPM: 0
         )
+    }
+
+    /// The ignition's readings at `t`, and the highest rpm up to then.
+    private func readings(at t: TimeInterval) -> (LiveData?, Double) {
+        let i = lastIndex(in: entryElapsed, atMost: t)
+        let j = i + 1
+        guard j < entries.count, connected(i, j), entryElapsed[j] > entryElapsed[i] else {
+            let ignition = t == entryElapsed[i] ? entries[i].ignition : nil
+            return (ignition, entryPeak[i])
+        }
+        let f = (t - entryElapsed[i]) / (entryElapsed[j] - entryElapsed[i])
+        let ignition = Self.mix(entries[i].ignition, entries[j].ignition, f)
+        return (ignition, max(entryPeak[i], ignition?.rpm ?? 0))
+    }
+
+    /// Whether entries `i` and `j` are one stretch of recording rather than a
+    /// gap: points of the same segment, or a reading without a fix close
+    /// enough to its neighbour.
+    private func connected(_ i: Int, _ j: Int) -> Bool {
+        if let a = entries[i].point, let b = entries[j].point {
+            return segmentIndex[a] == segmentIndex[b]
+        }
+        return entryElapsed[j] - entryElapsed[i] <= Self.maxSampleGap
     }
 
     // MARK: - Search

@@ -24,6 +24,10 @@ nonisolated struct Recording: Identifiable, Equatable, Sendable {
     var id: URL { url }
     var name: String { url.lastPathComponent }
     var isDownloaded: Bool { storage != .iCloud(downloaded: false) }
+    /// False for a drive recorded without any GPS fix, which has the ignition's
+    /// readings but no track. Known from the file name, so it also works for a
+    /// recording that's still only in iCloud.
+    var hasTrack: Bool { !GPXFile.isWithoutTrack(name: name) }
 
     /// The start comes from the file name when it's one of ours: iCloud
     /// doesn't always keep the creation date on the other devices.
@@ -42,6 +46,10 @@ nonisolated struct Recording: Identifiable, Equatable, Sendable {
 /// second) with speed and course, plus the ignition's readings while live
 /// data is arriving.
 ///
+/// Without a usable fix, in a garage or a tunnel, the readings are still
+/// written about once a second, without a position (see `GPX.sample`). A
+/// drive without any fix is saved too, with " (no GPS)" in its name.
+///
 /// The files are written to Documents, which the Files app shows under
 /// On My iPhone › TuneDash. If the app is killed while recording, the next
 /// launch closes the file and keeps every complete point. Finished
@@ -59,6 +67,12 @@ final class DriveRecorder {
         var points = 0
         /// Points that carry the ignition's readings.
         var ignitionPoints = 0
+        /// Readings written without a position, while there was no fix.
+        var samples = 0
+        /// When the last usable fix arrived.
+        var lastFixAt: Date?
+        /// True once there's been no usable fix for `noFixWarning` seconds.
+        var hasNoFix = false
         /// Meters along the track, without the gaps between segments.
         var distance = 0.0
         var segments = 1
@@ -66,16 +80,19 @@ final class DriveRecorder {
     }
 
     struct Summary: Equatable {
-        let fileName: String
+        var fileName: String
         let duration: TimeInterval
         let distance: Double
         let points: Int
         let ignitionPoints: Int
+        /// Readings saved without a position.
+        var samples = 0
         /// The sample drive, saved by a demo recording.
         var isDemo = false
 
-        /// A recording without a single GPS fix isn't kept.
-        var isSaved: Bool { points > 0 }
+        /// A recording with neither a GPS fix nor the ignition's readings isn't kept.
+        var isSaved: Bool { points > 0 || samples > 0 }
+        var hasTrack: Bool { points > 0 }
     }
 
     private(set) var session: Session?
@@ -89,12 +106,20 @@ final class DriveRecorder {
     /// A longer pause between fixes, such as while the app was in the
     /// background, starts a new track segment.
     static let segmentGap: TimeInterval = 10
+    /// Without a usable fix for longer than this, the readings are written
+    /// without a position.
+    static let fixTimeout: TimeInterval = 5
+    /// Without a usable fix for longer than this, the dashboard says so.
+    static let noFixWarning: TimeInterval = 10
 
     /// Whether finished recordings go to iCloud Drive.
     private(set) var usesICloud = false
 
     @ObservationIgnored private var file: GPXFile?
     @ObservationIgnored private var lastFix: CLLocation?
+    /// True while the file's current segment has its `extensions` open for
+    /// readings without a position.
+    @ObservationIgnored private var writingSamples = false
     @ObservationIgnored private let cloud = RecordingCloud()
     @ObservationIgnored private var demoCreator = ""
 
@@ -117,6 +142,7 @@ final class DriveRecorder {
         file = GPXFile(url: url, header: header) { [weak self] in self?.reload() }
         session = Session(url: url, startedAt: now)
         lastFix = nil
+        writingSamples = false
         DebugLog.log(.recording, "Recording started: \(url.lastPathComponent)")
     }
 
@@ -137,8 +163,13 @@ final class DriveRecorder {
         guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= Self.maxAccuracy,
               fix.timestamp >= session.startedAt.addingTimeInterval(-1)
         else { return }
-        if let lastFix {
-            guard fix.timestamp > lastFix.timestamp else { return }
+        if let lastFix, fix.timestamp <= lastFix.timestamp { return }
+        if writingSamples {
+            // The fix is back: the readings without it end the segment.
+            file.append(GPX.samplesEnd + GPX.segmentBreak)
+            writingSamples = false
+            if session.points > 0 { session.segments += 1 }
+        } else if let lastFix {
             if fix.timestamp.timeIntervalSince(lastFix.timestamp) > Self.segmentGap {
                 file.append(GPX.segmentBreak)
                 session.segments += 1
@@ -149,8 +180,35 @@ final class DriveRecorder {
         file.append(GPX.point(TrackPoint(fix, ignition: ignition)))
         session.points += 1
         if ignition != nil { session.ignitionPoints += 1 }
+        if session.hasNoFix { DebugLog.log(.recording, "GPS fix back") }
+        session.lastFixAt = .now
+        session.hasNoFix = false
         lastFix = fix
         self.session = session
+    }
+
+    /// Called about once a second with the ignition's latest readings, nil
+    /// when none are arriving. While no usable fix has come for
+    /// `fixTimeout`, writes them without a position, so a drive without GPS
+    /// still keeps the engine's data.
+    func addReadings(_ ignition: LiveData?, at now: Date = .now) {
+        guard var session, !session.isDemo, let file else { return }
+        let sinceFix = now.timeIntervalSince(session.lastFixAt ?? session.startedAt)
+        if sinceFix > Self.noFixWarning, !session.hasNoFix {
+            session.hasNoFix = true
+            DebugLog.log(.recording, session.points == 0
+                ? "No usable GPS fix \(Int(sinceFix)) s into the recording"
+                : "GPS fix lost for \(Int(sinceFix)) s")
+        }
+        if sinceFix > Self.fixTimeout, let ignition {
+            if !writingSamples {
+                file.append(GPX.samplesStart)
+                writingSamples = true
+            }
+            file.append(GPX.sample(IgnitionSample(time: now, ignition: ignition)))
+            session.samples += 1
+        }
+        if session != self.session { self.session = session }
     }
 
     /// Ends a demo recording and saves the first `played` seconds of the sample drive.
@@ -160,30 +218,40 @@ final class DriveRecorder {
         return saveDemoDrive(played: played)
     }
 
-    /// Closes the file, or removes it if no fix arrived.
+    /// Closes the file, or removes it if neither a fix nor readings arrived.
+    /// A drive without any fix gets " (no GPS)" added to its name.
     func stop() -> Summary? {
         guard let session, !session.isDemo else { return nil }
         guard let file, let url = session.url else { return nil }
-        let summary = Summary(
+        var summary = Summary(
             fileName: url.lastPathComponent,
             duration: Date.now.timeIntervalSince(session.startedAt),
             distance: session.distance,
             points: session.points,
-            ignitionPoints: session.ignitionPoints
+            ignitionPoints: session.ignitionPoints,
+            samples: session.samples
         )
         if summary.isSaved {
-            file.finish { [weak self] in
+            if writingSamples { file.append(GPX.samplesEnd) }
+            var renamed: URL?
+            if !summary.hasTrack {
+                let target = GPXFile.withoutTrackURL(for: url)
+                renamed = target
+                summary.fileName = target.lastPathComponent
+            }
+            file.finish(renamingTo: renamed) { [weak self] in
                 self?.reload()
                 self?.cloud.upload(except: self?.session?.url)
             }
-            DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s: \(summary.points) points, \(summary.ignitionPoints) with ignition data, \(session.segments) segment(s)")
+            DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s: \(summary.points) points, \(summary.ignitionPoints) with ignition data, \(summary.samples) reading(s) without a fix, \(session.segments) segment(s)")
         } else {
             file.discard { [weak self] in self?.reload() }
-            DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s without a usable GPS fix. File removed")
+            DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s with neither a usable GPS fix nor ignition data. File removed")
         }
         self.session = nil
         self.file = nil
         lastFix = nil
+        writingSamples = false
         return summary
     }
 
@@ -308,8 +376,9 @@ nonisolated final class GPXFile: @unchecked Sendable {
         }
     }
 
-    /// Appends the footer and closes the file.
-    func finish(then done: @escaping @MainActor @Sendable () -> Void) {
+    /// Appends the footer and closes the file, then renames it to `newURL`
+    /// if given (it must be free; see `withoutTrackURL`).
+    func finish(renamingTo newURL: URL? = nil, then done: @escaping @MainActor @Sendable () -> Void) {
         Self.queue.async {
             if let handle = self.handle {
                 do {
@@ -320,7 +389,38 @@ nonisolated final class GPXFile: @unchecked Sendable {
                 }
                 self.handle = nil
             }
+            if let newURL { Self.rename(self.url, to: newURL) }
             Task { @MainActor in done() }
+        }
+    }
+
+    /// Added to the name of a drive recorded without any GPS fix.
+    static let withoutTrackSuffix = " (no GPS)"
+
+    static func isWithoutTrack(name: String) -> Bool {
+        (name as NSString).deletingPathExtension.hasSuffix(withoutTrackSuffix)
+    }
+
+    /// `Drive 2026-12-01 07-55-12 (no GPS).gpx` for `Drive 2026-12-01 07-55-12.gpx`,
+    /// with a number added if taken. The start date still reads from the name.
+    static func withoutTrackURL(for url: URL) -> URL {
+        let stem = url.deletingPathExtension().lastPathComponent
+        let folder = url.deletingLastPathComponent()
+        var candidate = folder.appending(path: "\(stem)\(withoutTrackSuffix).gpx")
+        var number = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = folder.appending(path: "\(stem)\(withoutTrackSuffix) \(number).gpx")
+            number += 1
+        }
+        return candidate
+    }
+
+    /// Renames a closed recording, keeping its dates. On the queue.
+    private static func rename(_ url: URL, to newURL: URL) {
+        do {
+            try FileManager.default.moveItem(at: url, to: newURL)
+        } catch {
+            log("Couldn't rename \(url.lastPathComponent): \(DebugLog.describe(error))")
         }
     }
 
@@ -395,8 +495,8 @@ nonisolated final class GPXFile: @unchecked Sendable {
     }
 
     /// Closes recordings that were cut off because the app was killed: keeps
-    /// every complete point and adds the footer, or removes a file without
-    /// any point. Then calls `done` on the main actor.
+    /// every complete point and reading and adds the footer, or removes a
+    /// file without either. Then calls `done` on the main actor.
     static func closeInterrupted(then done: @escaping @MainActor @Sendable () -> Void) {
         queue.async {
             for recording in list() {
@@ -479,14 +579,14 @@ nonisolated final class GPXFile: @unchecked Sendable {
             // Leave other apps' files alone.
             guard data.prefix(1024).range(of: Data(#"creator="TuneDash"#.utf8)) != nil else { return }
 
-            guard let keep = GPX.recoverableLength(of: data) else {
+            guard let keep = GPX.recovery(of: data) else {
                 try FileManager.default.removeItem(at: url)
-                log("Removed interrupted recording \(name): it had no GPS fix")
+                log("Removed interrupted recording \(name): it had neither a GPS fix nor ignition data")
                 return
             }
             let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            try handle.truncate(atOffset: UInt64(keep))
-            try handle.write(contentsOf: Data(GPX.footer.utf8))
+            try handle.truncate(atOffset: UInt64(keep.length))
+            try handle.write(contentsOf: Data(keep.closing.utf8))
             // Keep the last point's write time as the file's date, so the list shows the drive's length.
             if let modified {
                 var values = URLResourceValues()
@@ -494,7 +594,11 @@ nonisolated final class GPXFile: @unchecked Sendable {
                 var url = url
                 try? url.setResourceValues(values)
             }
-            log("Closed interrupted recording \(name), kept \(keep) of \(data.count) bytes")
+            log("Closed interrupted recording \(name), kept \(keep.length) of \(data.count) bytes")
+            if data.prefix(keep.length).range(of: Data("<trkpt".utf8)) == nil, !isWithoutTrack(name: name) {
+                try? handle.close()
+                rename(url, to: withoutTrackURL(for: url))
+            }
         } catch {
             log("Couldn't check \(name): \(DebugLog.describe(error))")
         }

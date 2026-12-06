@@ -36,6 +36,7 @@ struct DriveTile: View {
         .trimPlate(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .animation(.snappy(duration: 0.25), value: confirmingStop)
         .sensoryFeedback(.warning, trigger: confirmingStop) { _, new in new }
+        .sensoryFeedback(.warning, trigger: session?.hasNoFix == true) { _, new in new }
         .task(id: confirmingStop) {
             guard confirmingStop else { return }
             try? await Task.sleep(for: .seconds(4))
@@ -53,7 +54,7 @@ struct DriveTile: View {
                     .font(Vintage.font(.caption, size: 11))
                     .tracking(1.2)
                     .foregroundStyle(Vintage.ivory.opacity(0.55))
-                Text(session?.isDemo == true ? "Saves the drive so far" : "Saves the drive as GPX")
+                Text(stopDetail)
                     .font(Vintage.font(.footnote, size: 13))
                     .foregroundStyle(Vintage.ivory.opacity(0.8))
                     .lineLimit(2)
@@ -158,9 +159,16 @@ struct DriveTile: View {
                             .font(Vintage.font(.subheadline, size: 15))
                             .monospacedDigit()
                             .foregroundStyle(Vintage.ivory)
-                        Text(recordingDetail(session))
-                            .font(Vintage.font(.caption, size: 11))
-                            .foregroundStyle(Vintage.ivory.opacity(0.6))
+                        Label {
+                            Text(recordingDetail(session))
+                        } icon: {
+                            if session.hasNoFix && !session.isDemo {
+                                Image(systemName: "location.slash.fill")
+                            }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        .font(Vintage.font(.caption, size: 11))
+                        .foregroundStyle(session.hasNoFix && !session.isDemo ? Vintage.amber : Vintage.ivory.opacity(0.6))
                     }
                     .fixedSize()
                 } else {
@@ -179,9 +187,21 @@ struct DriveTile: View {
         .accessibilityLabel(session == nil ? "Record drive" : "Stop recording")
     }
 
+    /// Distance so far, or why there's none. After a while without a fix it says
+    /// so, and whether the ignition's readings are still being kept.
     private func recordingDetail(_ session: DriveRecorder.Session) -> String {
         if session.isDemo { return "Demo drive" }
+        if session.hasNoFix { return session.samples > 0 ? "No GPS · engine data only" : "No GPS fix" }
         return session.points == 0 ? "Waiting for GPS" : unit.distance(meters: session.distance)
+    }
+
+    /// What Stop will keep.
+    private var stopDetail: String {
+        guard let session else { return "" }
+        if session.isDemo { return "Saves the drive so far" }
+        if session.points > 0 { return "Saves the drive as GPX" }
+        if session.samples > 0 { return "Saves the engine data, without a GPS track" }
+        return "No GPS or engine data yet: nothing to save"
     }
 }
 
@@ -202,6 +222,11 @@ struct DriveTile: View {
         DriveTile(
             speed: nil, access: .allowed, unit: .milesPerHour,
             session: .init(url: URL(filePath: "/tmp/a.gpx"), startedAt: .now - 4),
+            onSpeedTap: {}, onRecordTap: {}
+        )
+        DriveTile(
+            speed: nil, access: .allowed, unit: .kilometersPerHour,
+            session: .init(url: URL(filePath: "/tmp/a.gpx"), startedAt: .now - 95, samples: 80, hasNoFix: true),
             onSpeedTap: {}, onRecordTap: {}
         )
         DriveTile(

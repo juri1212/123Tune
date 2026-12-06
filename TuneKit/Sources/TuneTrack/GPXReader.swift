@@ -7,21 +7,28 @@ public struct GPXTrack: Equatable, Sendable {
     public var name: String?
     /// The track segments in file order. Segments without a usable point are left out.
     public var segments: [[TrackPoint]]
+    /// The ignition's readings from moments without a GPS fix, in time order.
+    public var samples: [IgnitionSample]
     /// True when the file ends early, for example a recording copied while it
     /// was still being written. The points before the break are kept.
     public var isTruncated = false
 
-    public init(name: String? = nil, segments: [[TrackPoint]], isTruncated: Bool = false) {
+    public init(name: String? = nil, segments: [[TrackPoint]], samples: [IgnitionSample] = [], isTruncated: Bool = false) {
         self.name = name
         self.segments = segments
+        self.samples = samples
         self.isTruncated = isTruncated
     }
 
     public var pointCount: Int { segments.reduce(0) { $0 + $1.count } }
+
+    /// False for a recording made entirely without a GPS fix.
+    public var hasPosition: Bool { pointCount > 0 }
 }
 
 public enum GPXReadError: Error, Equatable {
-    /// The file has no track point with a position and a time.
+    /// The file has no track point with a position and a time, and no
+    /// readings without a position either.
     case noTrackPoints
     /// The XML is broken before the first track point.
     case malformed(line: Int, reason: String)
@@ -30,7 +37,8 @@ public enum GPXReadError: Error, Equatable {
 extension GPX {
     /// Reads the tracks of a GPX 1.0 or 1.1 file, including TuneDash's
     /// ignition readings and the speed and course from Garmin's
-    /// TrackPointExtension or GPX 1.0.
+    /// TrackPointExtension or GPX 1.0, and the readings TuneDash recorded
+    /// without a fix.
     ///
     /// Every `trkseg` becomes a segment; several `trk` elements are read one
     /// after the other. Points without a time, or with a time before the
@@ -42,7 +50,7 @@ extension GPX {
         parser.delegate = reader
         let complete = parser.parse()
         reader.closeSegment()
-        guard reader.segments.contains(where: { !$0.isEmpty }) else {
+        guard reader.segments.contains(where: { !$0.isEmpty }) || !reader.samples.isEmpty else {
             if !complete {
                 throw GPXReadError.malformed(
                     line: parser.lineNumber,
@@ -51,7 +59,7 @@ extension GPX {
             }
             throw GPXReadError.noTrackPoints
         }
-        return GPXTrack(name: reader.name, segments: reader.segments, isTruncated: !complete)
+        return GPXTrack(name: reader.name, segments: reader.segments, samples: reader.samples, isTruncated: !complete)
     }
 
     public static func read(contentsOf url: URL) throws -> GPXTrack {
@@ -71,6 +79,7 @@ extension GPX {
 private final class GPXReader: NSObject, XMLParserDelegate {
     var name: String?
     var segments: [[TrackPoint]] = []
+    var samples: [IgnitionSample] = []
 
     private var segment: [TrackPoint] = []
     private var lastTime: Date?
@@ -88,6 +97,10 @@ private final class GPXReader: NSObject, XMLParserDelegate {
     private var course: Double?
     private var ignition: LiveData?
 
+    // The reading without a position being read.
+    private var inSample = false
+    private var sampleTime: Date?
+
     func closeSegment() {
         if !segment.isEmpty { segments.append(segment) }
         segment = []
@@ -101,6 +114,10 @@ private final class GPXReader: NSObject, XMLParserDelegate {
         switch name {
         case "trkseg":
             closeSegment()
+        case "sample" where namespaceURI == GPX.tuneNamespace && !inPoint:
+            inSample = true
+            sampleTime = attributes["time"].flatMap(GPX.parseTime)
+            ignition = nil
         case "trkpt":
             inPoint = true
             latitude = attributes["lat"].flatMap(Double.init)
@@ -127,6 +144,13 @@ private final class GPXReader: NSObject, XMLParserDelegate {
 
         if inPoint {
             readPointElement(name, namespaceURI: namespaceURI, value: value)
+        } else if inSample {
+            if name == "sample", namespaceURI == GPX.tuneNamespace {
+                inSample = false
+                addSample()
+            } else if namespaceURI == GPX.tuneNamespace {
+                readIgnition(name, value)
+            }
         } else if name == "trkseg" || name == "trk" {
             closeSegment()
         } else if name == "name", self.name == nil, !value.isEmpty, path.last == "metadata" || path.last == "trk" {
@@ -171,6 +195,13 @@ private final class GPXReader: NSObject, XMLParserDelegate {
         default: return
         }
         ignition = live
+    }
+
+    /// Keeps a reading without a position if it has a time and at least one value.
+    private func addSample() {
+        guard let sampleTime, let ignition else { return }
+        if let last = samples.last?.time, sampleTime < last { return }
+        samples.append(IgnitionSample(time: sampleTime, ignition: ignition))
     }
 
     private func addPoint() {

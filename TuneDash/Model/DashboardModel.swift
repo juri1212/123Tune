@@ -413,6 +413,8 @@ final class DashboardModel {
             isStale = stale
             if stale, status == .connected { DebugLog.log(.data, "No live frame for \(Int(Self.idleAfter)) s") }
         }
+        // Without a GPS fix, the recorder keeps the readings on their own.
+        if recorder.isRecording { recorder.addReadings(isStale || isDemo ? nil : live) }
         guard status == .connected else { return }
         pollIfIdle(at: now)
         isEngineOff = isStale && lastReportAt.map { now.timeIntervalSince($0) < Self.reportLifetime } == true

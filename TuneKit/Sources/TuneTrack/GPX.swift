@@ -30,9 +30,28 @@ public struct TrackPoint: Equatable, Sendable {
     }
 }
 
+/// The ignition's readings at a moment without a usable GPS fix, such as in a
+/// garage or a tunnel. A GPX track point needs a position, so these are kept
+/// apart from the track.
+public struct IgnitionSample: Equatable, Sendable {
+    public var time: Date
+    public var ignition: LiveData
+
+    public init(time: Date, ignition: LiveData) {
+        self.time = time
+        self.ignition = ignition
+    }
+}
+
 /// Writes a GPX 1.1 track in pieces, so a recording can stream to a file:
 /// `header`, then `point` for each fix (`segmentBreak` after a gap in the
 /// fixes), then `footer`.
+///
+/// While there's no fix, the ignition's readings are written without a
+/// position: `samplesStart`, then `sample` for each, then `samplesEnd` and
+/// `segmentBreak` once fixes come back. They sit in the segment's own
+/// `extensions`, after its last point, which GPX 1.1 allows; other tools see a
+/// break in the track.
 ///
 /// Speed and course go in Garmin's TrackPointExtension v2, which most GPX
 /// tools read. The ignition's readings go in TuneDash's own namespace, which
@@ -105,6 +124,22 @@ public enum GPX {
 
     public static let footer = "    </trkseg>\n  </trk>\n</gpx>\n"
 
+    // MARK: - Readings without a fix
+
+    /// Opens the segment's `extensions`, for readings without a position.
+    public static let samplesStart = "      <extensions>\n"
+
+    /// Closes the segment's `extensions`. Comes before `segmentBreak` or `footer`.
+    public static let samplesEnd = "      </extensions>\n"
+
+    /// One `tune:sample` element: the ignition's readings at a moment without a fix.
+    public static func sample(_ sample: IgnitionSample) -> String {
+        var lines = [#"        <tune:sample time="\#(timestamp(sample.time))">"#]
+        lines += ignitionElements(sample.ignition).map { "          " + $0 }
+        lines.append("        </tune:sample>")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     // MARK: - Interrupted recordings
 
     /// True if `tail`, the end of a file, holds the closing `</gpx>` tag.
@@ -113,14 +148,22 @@ public enum GPX {
     }
 
     /// For a recording cut off before its footer, for example because the
-    /// app was killed: how many bytes to keep before appending `footer`. That
-    /// is everything up to the last complete track point, so a point that was
-    /// only partly written is dropped. Nil if there's no complete point.
-    public static func recoverableLength(of data: Data) -> Int? {
-        data.range(of: Data(pointEnd.utf8), options: .backwards)?.upperBound
+    /// app was killed: how many bytes to keep, and what to append to close the
+    /// file. That keeps everything up to the last complete track point or
+    /// sample, so one that was only partly written is dropped. Nil if there's
+    /// neither.
+    public static func recovery(of data: Data) -> (length: Int, closing: String)? {
+        let point = data.range(of: Data(pointEnd.utf8), options: .backwards)?.upperBound
+        let sample = data.range(of: Data(sampleEnd.utf8), options: .backwards)?.upperBound
+        if let sample, sample > point ?? 0 {
+            // Samples are always inside the segment's `extensions`.
+            return (sample, samplesEnd + footer)
+        }
+        return point.map { ($0, footer) }
     }
 
     private static let pointEnd = "</trkpt>\n"
+    private static let sampleEnd = "</tune:sample>\n"
 
     // MARK: - Formatting
 
