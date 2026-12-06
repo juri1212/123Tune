@@ -125,6 +125,29 @@ enum PlaybackPage: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+/// How much of the map the data page leaves, for those who only want the numbers. The
+/// cockpit always has the whole map.
+enum PlaybackMapSize: String, CaseIterable {
+    case full, third, hidden
+
+    /// The map's height out of `full` points.
+    func height(of full: CGFloat) -> CGFloat {
+        switch self {
+        case .full: full
+        case .third: full / 3
+        case .hidden: 0
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .full: "Full map"
+        case .third: "Small map"
+        case .hidden: "No map"
+        }
+    }
+}
+
 /// A replay: the map, the dash, which turns over to the data, and one shared slider: the
 /// position, play state and axis carry over when turning the dash.
 private struct DrivePlayback: View {
@@ -142,6 +165,7 @@ private struct DrivePlayback: View {
     @AppStorage("playback.rate") private var rate = 10.0
     @AppStorage("playback.satellite") private var satellite = false
     @AppStorage("playback.page") private var page = PlaybackPage.cockpit
+    @AppStorage("playback.dataMap") private var dataMap = PlaybackMapSize.full
 
     /// Seconds since the drive's first point.
     @State private var elapsed: TimeInterval = 0
@@ -151,6 +175,10 @@ private struct DrivePlayback: View {
     @State private var showAllRequest = 0
     /// Where the dash's pager is on screen, for laying out its pages.
     @State private var pagerFrame = CGRect.zero
+    /// Points the data page's handle is dragged up, while dragging.
+    @State private var lift: CGFloat = 0
+    /// Height of the controls below the dash in portrait.
+    @State private var controlsHeight: CGFloat = 0
 
     private var timeline: TrackTimeline { drive.timeline }
     static let rates: [Double] = [1, 10, 60]
@@ -170,8 +198,14 @@ private struct DrivePlayback: View {
                 footroom: footroomPoints, footroomSizes: footroomSizes
             )
             let dashHeight = CockpitDash.height(size: size, footroom: footroomPoints + footroomSizes * size)
+            // The data page can be pulled up over the map, to a third of it or all of it.
+            let fullMap = max(0, proxy.size.height - dashHeight - (compact ? 0 : controlsHeight))
+            let restingMap = page == .data ? dataMap.height(of: fullMap) : fullMap
+            let map = page == .data ? min(fullMap, max(0, restingMap - lift)) : fullMap
             VStack(spacing: 0) {
-                windscreen(sample)
+                windscreen(sample, showsButtons: map >= 70)
+                    // Out of sight also under the navigation bar, where it runs on.
+                    .opacity(map < 1 ? 0 : 1)
                 // Only the dash turns over to the numbers; the map and the slider stay put.
                 TabView(selection: $page) {
                     PagerPage(pager: pagerFrame) {
@@ -194,7 +228,7 @@ private struct DrivePlayback: View {
                             // Clear of the screen's corners and, in landscape, the controls
                             // laid over the bottom of the dash.
                             insets: EdgeInsets(
-                                top: 0,
+                                top: 14,
                                 leading: proxy.safeAreaInsets.leading,
                                 bottom: compact ? 56 : 0,
                                 trailing: proxy.safeAreaInsets.trailing
@@ -207,15 +241,22 @@ private struct DrivePlayback: View {
                     .tag(PlaybackPage.data)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: dashHeight)
+                .frame(height: dashHeight + fullMap - map)
+                .overlay(alignment: .top) {
+                    if page == .data { mapHandle(fullMap: fullMap, restingMap: restingMap) }
+                }
                 // The dash runs out to the screen's edges.
                 .ignoresSafeArea(edges: .horizontal)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pagerFrame = $0 }
                 .overlay(alignment: .bottom) {
                     if compact { controls(sample, compact: true) }
                 }
-                if !compact { controls(sample, compact: false) }
+                if !compact {
+                    controls(sample, compact: false)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                }
             }
+            .animation(.snappy, value: page)
         }
         .task(id: isPlaying) { await play() }
         .onDisappear { isPlaying = false }
@@ -246,8 +287,50 @@ private struct DrivePlayback: View {
         }
     }
 
+    /// The grabber at the top of the data page: drag it up to shrink the map to a third or
+    /// hide it, down to bring it back; a tap steps through the three.
+    private func mapHandle(fullMap: CGFloat, restingMap: CGFloat) -> some View {
+        Capsule()
+            .fill(Color.secondary.opacity(0.6))
+            .frame(width: 36, height: 5)
+            .frame(width: 120, height: 22)
+            .contentShape(.rect)
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { lift = -$0.translation.height }
+                    .onEnded { drag in
+                        // Snap to the size nearest where the throw would end.
+                        let target = restingMap + drag.predictedEndTranslation.height
+                        let nearest = PlaybackMapSize.allCases.min {
+                            abs($0.height(of: fullMap) - target) < abs($1.height(of: fullMap) - target)
+                        } ?? dataMap
+                        withAnimation(.snappy) {
+                            dataMap = nearest
+                            lift = 0
+                        }
+                    }
+            )
+            .onTapGesture { withAnimation(.snappy) { stepMap(by: 1, wrapping: true) } }
+            .accessibilityElement()
+            .accessibilityLabel("Map size")
+            .accessibilityValue(dataMap.name)
+            .accessibilityHint("Drag up for more room for the numbers.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAdjustableAction { direction in
+                withAnimation(.snappy) { stepMap(by: direction == .increment ? 1 : -1, wrapping: false) }
+            }
+    }
+
+    /// Moves to the next smaller map (`by` 1) or larger one (`by` -1).
+    private func stepMap(by step: Int, wrapping: Bool) {
+        let sizes = PlaybackMapSize.allCases
+        let index = sizes.firstIndex(of: dataMap)! + step
+        dataMap = wrapping ? sizes[(index + sizes.count) % sizes.count] : sizes[min(max(index, 0), sizes.count - 1)]
+    }
+
     /// The map through the glass, up under the navigation bar.
-    private func windscreen(_ sample: TrackTimeline.Sample) -> some View {
+    /// `showsButtons` is off when the data page leaves only a strip of map, too low for them.
+    private func windscreen(_ sample: TrackTimeline.Sample, showsButtons: Bool) -> some View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
@@ -262,7 +345,9 @@ private struct DrivePlayback: View {
                 )
                 .ignoresSafeArea(edges: [.top, .horizontal])
             }
-            .overlay(alignment: .bottomTrailing) { mapButtons }
+            .overlay(alignment: .bottomTrailing) {
+                if showsButtons { mapButtons.transition(.opacity) }
+            }
     }
 
     /// The slider and its buttons in the dark of the footwell, where the wheel fades out:
