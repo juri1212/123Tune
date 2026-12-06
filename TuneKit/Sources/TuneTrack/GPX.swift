@@ -60,6 +60,8 @@ public enum GPX {
     public static let namespace = "http://www.topografix.com/GPX/1/1"
     public static let trackPointExtensionNamespace = "http://www.garmin.com/xmlschemas/TrackPointExtension/v2"
     public static let tuneNamespace = "https://github.com/juri1212/123Tune/blob/main/docs/gpx.md"
+    /// The track `type` of a demo recording: the sample drive, not the car's.
+    public static let demoType = "demo"
 
     /// The XML declaration, the `gpx` element, metadata and the opening of
     /// the track and its first segment.
@@ -68,7 +70,9 @@ public enum GPX {
     ///   - creator: the app and its version, such as `TuneDash 0.1 (12)`.
     ///   - name: the recording's name, used for the file and the track.
     ///   - source: where the data comes from, for the track's `src`.
-    public static func header(creator: String, name: String, source: String?, time: Date) -> String {
+    ///   - type: the track's `type`, such as `demo` for the sample drive a
+    ///     demo recording saves (`demoType`).
+    public static func header(creator: String, name: String, source: String?, type: String? = nil, time: Date) -> String {
         var lines = [
             #"<?xml version="1.0" encoding="UTF-8"?>"#,
             #"<gpx version="1.1" creator="\#(escape(creator))""#
@@ -86,6 +90,7 @@ public enum GPX {
             "    <name>\(escape(name))</name>",
         ]
         if let source { lines.append("    <src>\(escape(source))</src>") }
+        if let type { lines.append("    <type>\(escape(type))</type>") }
         lines.append("    <trkseg>")
         return lines.joined(separator: "\n") + "\n"
     }

@@ -44,7 +44,10 @@ struct RecordingsView: View {
                 DriveViewer(recording: recording)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    HStack(spacing: 6) {
+                        Text(title)
+                        if recording.isDemo { DemoTag() }
+                    }
                     HStack(spacing: 4) {
                         if !recording.isDownloaded {
                             Image(systemName: "icloud.and.arrow.down")
@@ -102,5 +105,20 @@ struct RecordingsView: View {
             ? length.formatted(.units(allowed: [.seconds], width: .abbreviated))
             : length.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
         return "\(duration) · \(recording.size.formatted(.byteCount(style: .file)))"
+    }
+}
+
+/// Marks the sample drive a demo recording saved, so it isn't taken for one of
+/// the car's.
+struct DemoTag: View {
+    var body: some View {
+        Label("Demo", systemImage: "play.circle.fill")
+            .labelStyle(.titleAndIcon)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.purple)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(.purple.opacity(0.15), in: Capsule())
+            .accessibilityLabel("Demo drive, not recorded from your car")
     }
 }
