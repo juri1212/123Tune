@@ -47,6 +47,11 @@ struct DriveMap: UIViewRepresentable {
         }
         coordinator.marker.coordinate = position
         map.addAnnotation(coordinator.marker)
+        // Keep the car in the driver's view when the map grows or shrinks.
+        map.onResize = { [weak coordinator] map in
+            guard let coordinator, coordinator.parent.following else { return }
+            coordinator.follow(map, animated: false)
+        }
         map.onFirstLayout = { [weak coordinator] map in
             guard let coordinator else { return }
             if coordinator.parent.following {
@@ -214,12 +219,22 @@ struct DriveMap: UIViewRepresentable {
 /// Calls `onFirstLayout` once the map has a size, so the route can be fitted to it.
 private final class FittingMapView: MKMapView {
     var onFirstLayout: ((MKMapView) -> Void)?
+    /// After the first layout, each time the map changes size, as when the replay's data
+    /// page is pulled up over it.
+    var onResize: ((MKMapView) -> Void)?
+    private var laidOutSize = CGSize.zero
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 0, bounds.height > 0, let action = onFirstLayout else { return }
-        onFirstLayout = nil
-        action(self)
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let resized = laidOutSize != .zero && laidOutSize != bounds.size
+        laidOutSize = bounds.size
+        if let action = onFirstLayout {
+            onFirstLayout = nil
+            action(self)
+        } else if resized {
+            onResize?(self)
+        }
     }
 }
 

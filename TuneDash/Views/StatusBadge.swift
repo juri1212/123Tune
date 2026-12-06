@@ -4,6 +4,8 @@ struct StatusBadge: View {
     let status: LinkStatus
     let target: ConnectionTarget?
     let isStale: Bool
+    /// Connected, the engine stands: battery and temperature only.
+    let isEngineOff: Bool
     let updateRate: Int
     let firmware: String?
 
@@ -53,11 +55,14 @@ struct StatusBadge: View {
     private var subtitle: String {
         switch status {
         case .disconnected:
-            return "Tap the antenna to connect"
+            return "Connect in Settings"
         case .connecting:
             return target?.detail ?? ""
         case .connected:
-            guard !isStale else { return "Connected, waiting for data" }
+            guard !isStale else {
+                guard isEngineOff else { return "Connected, waiting for data" }
+                return firmware.map { "Engine not running · fw \($0)" } ?? "Engine not running"
+            }
             var parts = [target?.detail ?? "", "\(updateRate) Hz"]
             if let firmware { parts.append("fw \(firmware)") }
             return parts.joined(separator: " · ")

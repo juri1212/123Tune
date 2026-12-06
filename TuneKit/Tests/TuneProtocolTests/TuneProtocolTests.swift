@@ -99,6 +99,187 @@ struct StreamDecoderTests {
         let encoded = VersionReport.encode(voltage: report.voltage, temperature: 43, manifoldPressure: 116, firmware: "41-10-45")
         #expect(encoded == captured)
     }
+
+    /// The official app reads the first 11 characters and ignores the rest,
+    /// so a longer reply from newer firmware still counts.
+    @Test func longerVersionResponse() throws {
+        var decoder = TuneStreamDecoder()
+        let reply = Array("v@\r3A494A41-20-45-07 ".utf8)
+        let messages = decoder.feed(reply.prefix(7))
+        #expect(messages.isEmpty)
+        guard case .version(let report) = decoder.feed(reply.dropFirst(7)).first else {
+            Issue.record("expected version report")
+            return
+        }
+        #expect(report.firmware == "41-20-45-07")
+        #expect(abs(report.voltage - 12.78) < 0.01)
+        #expect(report.temperature == 43)
+        #expect(decoder.skippedBytes == 0)
+    }
+
+    /// An echo without a report ("not authorized" here) mustn't swallow the
+    /// live data that follows.
+    @Test func echoWithoutReport() {
+        var decoder = TuneStreamDecoder()
+        let rpm = LiveFrame(channel: .rpm, value: 0x14)
+        let messages = decoder.feed(Array("v@\rNA\r".utf8) + rpm.bytes)
+        #expect(messages == [.live(rpm)])
+        #expect(decoder.skippedBytes == 6)
+    }
+
+    @Test func echoFollowedByLiveData() {
+        var decoder = TuneStreamDecoder()
+        let temperature = LiveFrame(channel: .temperature, value: 0x49)
+        let voltage = LiveFrame(channel: .voltage, value: 0x39)
+        let messages = decoder.feed(VersionReport.prefix + temperature.bytes + voltage.bytes)
+        #expect(messages == [.live(temperature), .live(voltage)])
+        #expect(decoder.skippedBytes == 3)
+    }
+
+    /// `B` 0x8F carries checksum '0' by the official app's formula and 'p' by
+    /// ours. The frame is skipped, but reported with both.
+    @Test func reportsChecksumMismatch() throws {
+        var decoder = TuneStreamDecoder()
+        let rpm = LiveFrame(channel: .rpm, value: 0x14)
+        #expect(decoder.feed(Array("B8F0\r".utf8) + rpm.bytes) == [.live(rpm)])
+        #expect(decoder.rejectedFrames.count == 1)
+        let rejected = try #require(decoder.rejectedFrames.first)
+        #expect(rejected.isKnownChannel)
+        #expect(rejected.channel == "B")
+        #expect(rejected.value == 0x8F)
+        #expect(rejected.expectedChecksum == 0x70)
+        #expect(rejected.officialChecksum == rejected.checksum)
+        #expect(decoder.skippedBytes == 5)
+
+        #expect(decoder.feed(rpm.bytes) == [.live(rpm)])
+        #expect(decoder.rejectedFrames.isEmpty)
+    }
+
+    /// The official app also knows channels 6 to 9 and C to E.
+    @Test func reportsUnknownChannel() throws {
+        var decoder = TuneStreamDecoder()
+        let tuningAdvance = Array("C0Fi ".utf8)
+        #expect(decoder.feed(tuningAdvance.prefix(2)).isEmpty)
+        #expect(decoder.rejectedFrames.isEmpty)
+        #expect(decoder.feed(tuningAdvance.dropFirst(2)).isEmpty)
+        let rejected = try #require(decoder.rejectedFrames.first)
+        #expect(!rejected.isKnownChannel)
+        #expect(rejected.value == 0x0F)
+        #expect(rejected.officialChecksum == rejected.checksum)
+        #expect(rejected.expectedChecksum == rejected.checksum)
+    }
+
+    /// Text that isn't frame-shaped is skipped without a report.
+    @Test func echoesAreNotRejectedFrames() {
+        var decoder = TuneStreamDecoder()
+        _ = decoder.feed(Array("v@\rNA\r\r$".utf8) + LiveFrame(channel: .rpm, value: 0).bytes)
+        #expect(decoder.rejectedFrames.isEmpty)
+    }
+
+    /// Both formulas agree wherever `id + hi + lo` stays within 0x80...0xBF,
+    /// which holds for every value of channels 0 to 3.
+    @Test(arguments: [LiveChannel.rpm, .advance, .manifoldPressure, .temperature])
+    func checksumsAgree(channel: LiveChannel) {
+        let disagreeing = (UInt8.min...UInt8.max).filter { value in
+            let b = LiveFrame(channel: channel, value: value).bytes
+            return LiveFrame.officialChecksum(b[0], b[1], b[2]) != b[3]
+        }
+        #expect(disagreeing.isEmpty)
+    }
+
+    @Test func checksumsDisagreeForImplausibleValues() {
+        func disagreeing(_ channel: LiveChannel) -> [UInt8] {
+            (UInt8.min...UInt8.max).filter { value in
+                let b = LiveFrame(channel: channel, value: value).bytes
+                return LiveFrame.officialChecksum(b[0], b[1], b[2]) != b[3]
+            }
+        }
+        #expect(disagreeing(.tuningMode) == [0xFF])
+        #expect(disagreeing(.coilCurrent) == [0xEF, 0xFE, 0xFF])
+        #expect(disagreeing(.voltage).count == 38)
+        #expect(disagreeing(.voltage).allSatisfy { TuneScale.voltage($0) > 35 })
+        #expect(disagreeing(.status).count == 42)
+    }
+}
+
+/// Captured 2026-12-05 from a 123\TUNE+ with a Raytac module, ignition on and
+/// engine off, while the official app shared the connection.
+struct RealUnitTests {
+    @Test func versionReply() throws {
+        var decoder = TuneStreamDecoder()
+        guard case .version(let report) = decoder.feed(Array("v@\r3A266441-14-60 ".utf8)).first else {
+            Issue.record("expected version report")
+            return
+        }
+        #expect(report.firmware == "41-14-60")
+        #expect(abs(report.voltage - 12.78) < 0.01)
+        #expect(report.temperature == 8)
+        #expect(report.manifoldPressure == 100)
+        #expect(decoder.skippedBytes == 0)
+    }
+
+    /// Curve reads by the official app: no live frame may hide in them.
+    @Test func curveRepliesAreNotLiveData() {
+        var decoder = TuneStreamDecoder()
+        let replies = [
+            "10@\rFF FF 0A 32 14 32 1E 4B 28 6E 3C 82 50 93 64 A5 10629\r",
+            "12@\rFF FF 00 32 41 32 57 00 64 00 C8 00 64 00 C8 00 12552\r",
+            "13@\rFF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF 13FF0\r",
+        ]
+        for reply in replies {
+            #expect(decoder.feed(Array(reply.utf8)).isEmpty)
+        }
+    }
+}
+
+struct ForeignReplyFilterTests {
+    @Test func hidesPINRead() {
+        var filter = ForeignReplyFilter()
+        // Made-up digits; the real reply carries the PIN as ASCII hex pairs.
+        #expect(filter.command(in: Array("11@\rA0 A5 A0 96 FF FF 39 38 37 36 AA 1E 78 11980\r".utf8)) == "11@")
+        #expect(filter.command(in: Array("v@\r3A266441-14-60 ".utf8)) == nil)
+    }
+
+    /// BRSP notifications carry 20 bytes, so a reply arrives in pieces.
+    @Test func hidesTheRestOfASplitReply() {
+        var filter = ForeignReplyFilter()
+        #expect(filter.command(in: Array("11@\rA0 A5 A0 96 FF F".utf8)) == "11@")
+        #expect(filter.command(in: Array("F 39 38 37 36 AA FF ".utf8)) == "11@")
+        #expect(filter.command(in: Array("1E 78 11980\r".utf8)) == "11@")
+        #expect(filter.command(in: LiveFrame(channel: .rpm, value: 0x14).bytes) == nil)
+    }
+
+    @Test func hidesAuthorizationAndWrites() {
+        var filter = ForeignReplyFilter()
+        #expect(filter.command(in: Array("PW9876!\r".utf8)) == "PW")
+        #expect(filter.command(in: Array("39-0A1\r".utf8)) == "write")
+    }
+
+    @Test func letsOwnTrafficThrough() {
+        var filter = ForeignReplyFilter()
+        #expect(filter.command(in: [0x0D]) == nil)
+        #expect(filter.command(in: VersionReport.prefix) == nil)
+        let burst = SimulatedFramesSample.burst
+        #expect(filter.command(in: burst) == nil)
+        // rpm 0 has `@` as its checksum; ended by `\r` it looks like an echo.
+        #expect(filter.command(in: Array("000@\r".utf8)) == nil)
+    }
+}
+
+/// One live-data burst in the real unit's order, ending in the `\r` status frame.
+private enum SimulatedFramesSample {
+    static let burst: [UInt8] = [
+        LiveFrame(channel: .rpm, value: 0x11), LiveFrame(channel: .advance, value: 0x3C),
+        LiveFrame(channel: .manifoldPressure, value: 0x23), LiveFrame(channel: .temperature, value: 0x49),
+        LiveFrame(channel: .tuningMode, value: 0x10), LiveFrame(channel: .coilCurrent, value: 0x1B),
+        LiveFrame(channel: .voltage, value: 0x3F), LiveFrame(channel: .status, value: 0x45),
+    ].flatMap(\.bytes)
+}
+
+struct KeepAliveTests {
+    @Test func commandsEndInKeepAlive() {
+        #expect(TuneCommand.withKeepAlive(TuneCommand.versionRequest) == Array("v@\r$".utf8))
+    }
 }
 
 /// Layout from the official app's parser: company ID (little-endian), a byte
