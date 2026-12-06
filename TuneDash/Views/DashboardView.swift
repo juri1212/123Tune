@@ -206,6 +206,7 @@ struct DashboardView: View {
             redline: redline,
             peakRPM: model.peakRPM,
             isLive: !model.isStale,
+            isPeakHeld: model.isPeakHeld,
             dialName: dialName
         )
         .frame(maxWidth: 520)
@@ -237,12 +238,12 @@ struct DashboardView: View {
                     } label: {
                         Label("Peak \(Int(model.peakRPM).formatted(.number.grouping(.never)))", systemImage: "arrow.counterclockwise")
                             .font(Vintage.font(.footnote, size: 13))
-                            .foregroundStyle(Vintage.ivory.opacity(0.6))
+                            .foregroundStyle(Vintage.ivory.opacity(model.isPeakHeld ? 0.3 : 0.6))
                     }
                     .buttonStyle(.plain)
                     .opacity(model.peakRPM > 0 ? 1 : 0)
                     .accessibilityHidden(model.peakRPM == 0)
-                    .accessibilityLabel("Peak \(Int(model.peakRPM)) rpm")
+                    .accessibilityLabel(model.isPeakHeld ? "Earlier peak, \(Int(model.peakRPM)) rpm, no live data" : "Peak \(Int(model.peakRPM)) rpm")
                     .accessibilityHint("Resets the peak marker")
                 }
         }

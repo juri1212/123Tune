@@ -23,6 +23,7 @@ struct TuneDashApp: App {
         .onChange(of: scenePhase) {
             // iOS pauses Bluetooth callbacks in the background, so note when that happens.
             DebugLog.log(.app, "App is \(scenePhase)")
+            if scenePhase == .active { model.expirePeak() }
         }
     }
 }

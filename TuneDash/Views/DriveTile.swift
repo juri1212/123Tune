@@ -1,4 +1,5 @@
 import SwiftUI
+import TuneDashCore
 
 /// Plate under the small gauges: GPS speed on the left, the Record button on the right.
 struct DriveTile: View {
@@ -16,6 +17,10 @@ struct DriveTile: View {
     /// The tile turns into a Keep / Stop choice for a few seconds after a tap on a
     /// running recording, so a stray touch on the road doesn't end the drive.
     @State private var confirmingStop = false
+    /// Swallows the rest of a double tap: each tap that changes the tile
+    /// locks Record, Keep and Stop for a moment, so a quick second tap can't
+    /// open the Stop confirmation or hit Stop by mistake.
+    @State private var tapGuard = TapGuard()
 
     /// Below this, GPS jitter would show a parked car moving.
     private static let standstill = 0.5
@@ -36,6 +41,8 @@ struct DriveTile: View {
         .trimPlate(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .animation(.snappy(duration: 0.25), value: confirmingStop)
         .sensoryFeedback(.warning, trigger: confirmingStop) { _, new in new }
+        // Felt at once, before the timer has anything to show.
+        .sensoryFeedback(.start, trigger: session != nil) { _, new in new }
         .sensoryFeedback(.warning, trigger: session?.hasNoFix == true) { _, new in new }
         .task(id: confirmingStop) {
             guard confirmingStop else { return }
@@ -43,6 +50,8 @@ struct DriveTile: View {
             confirmingStop = false
         }
         .onChange(of: session == nil) { _, stopped in
+            // Also when it changed elsewhere, such as the demo ending.
+            tapGuard.arm(at: .now)
             if stopped { confirmingStop = false }
         }
     }
@@ -63,17 +72,23 @@ struct DriveTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
 
-            Button("Keep") { confirmingStop = false }
-                .font(Vintage.font(.subheadline, size: 15))
-                .foregroundStyle(Vintage.ivory)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .trimPlate(Capsule(), lineWidth: 2)
-                .contentShape(Capsule())
-                .buttonStyle(.plain)
+            Button {
+                guard tapGuard.accept(at: .now) else { return }
+                confirmingStop = false
+            } label: {
+                Text("Keep")
+                    .font(Vintage.font(.subheadline, size: 15))
+                    .foregroundStyle(Vintage.ivory)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .trimPlate(Capsule(), lineWidth: 2)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressFeedbackStyle())
                 .accessibilityLabel("Keep recording")
 
             Button {
+                guard tapGuard.accept(at: .now) else { return }
                 confirmingStop = false
                 onStopTap()
             } label: {
@@ -94,7 +109,7 @@ struct DriveTile: View {
                 .shadow(color: Vintage.ruby.opacity(0.45), radius: 8)
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressFeedbackStyle())
             .accessibilityLabel("Stop and save")
         }
     }
@@ -148,6 +163,7 @@ struct DriveTile: View {
     /// A ruby jewel, lit while recording, as on a period warning lamp.
     private var recordButton: some View {
         Button {
+            guard tapGuard.accept(at: .now) else { return }
             if session == nil { onRecordTap() } else { confirmingStop = true }
         } label: {
             HStack(spacing: 8) {
@@ -183,7 +199,7 @@ struct DriveTile: View {
             .trimPlate(Capsule(), lineWidth: 2)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedbackStyle())
         .accessibilityLabel(session == nil ? "Record drive" : "Stop recording")
     }
 
@@ -202,6 +218,17 @@ struct DriveTile: View {
         if session.points > 0 { return "Saves the drive as GPX" }
         if session.samples > 0 { return "Saves the engine data, without a GPS track" }
         return "No GPS or engine data yet: nothing to save"
+    }
+}
+
+/// Shrinks and brightens a button while the finger is on it, so a tap shows
+/// at once, even before what it starts has anything to show.
+private struct PressFeedbackStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .brightness(configuration.isPressed ? 0.12 : 0)
+            .animation(.snappy(duration: 0.12), value: configuration.isPressed)
     }
 }
 
