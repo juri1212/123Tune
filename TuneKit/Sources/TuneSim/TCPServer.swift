@@ -20,7 +20,10 @@ final class TCPServer {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw NWError.posix(.EINVAL)
         }
-        let listener = try NWListener(using: .tcp, on: nwPort)
+        // Reuse the port right away when the ignition comes back on.
+        let parameters = NWParameters.tcp
+        parameters.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: parameters, on: nwPort)
         listener.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
                 switch state {
@@ -35,6 +38,18 @@ final class TCPServer {
         }
         listener.start(queue: .main)
         self.listener = listener
+    }
+
+    /// Drops every client and stops listening, so connections are refused, as
+    /// with a unit that has no power. `start(port:)` listens again.
+    func stop() {
+        listener?.cancel()
+        listener = nil
+        for connection in clients.values {
+            connection.cancel()
+        }
+        clients.removeAll()
+        splitters.removeAll()
     }
 
     func send(_ bytes: [UInt8]) {
