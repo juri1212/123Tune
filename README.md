@@ -88,7 +88,7 @@ The **Speed** readout below the small gauges shows the iPhone's GPS speed. Tappi
 
 **Record** saves the drive as a GPX file, one track point per GPS fix (about once a second): position, time, speed and course, plus rpm, advance, manifold pressure, temperature, voltage, coil current and tuning mode while live data is arriving. Speed and course use Garmin's TrackPointExtension, so most GPX tools show them; the ignition's readings are in a namespace of their own. [docs/gpx.md](docs/gpx.md) describes the format.
 
-Recordings are in the app's Documents folder. The Recordings button on the dashboard, or *Settings → Recordings*, lists them: tap one to play it back, swipe right to share it, swipe left to delete it. They're also in the Files app (*On My iPhone › TuneDash*). With iCloud Drive on, finished recordings move to *iCloud Drive › TuneDash* and show up on the user's other devices, so a drive recorded on the iPhone can be watched on the iPad. Recording itself always writes to the device first (see [docs/gpx.md](docs/gpx.md#icloud-drive)). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
+Recordings are in the app's Documents folder. The Recordings button on the dashboard, or *Settings → Recordings*, lists them with the town each drive started in and how far it went: tap one to play it back, swipe right to share it, swipe left to delete it. The distance comes from the file; the town from Apple's reverse geocoder (MapKit, or Core Location before iOS 26), asked once per drive and reused for drives that start within 250 m of an earlier one. Both are kept in `Library/Caches/RecordingDetails.json` (`TuneDash/Recording/RecordingDetails.swift`), so the list reads each file once. A recording that's only in iCloud is downloaded when its row shows. They're also in the Files app (*On My iPhone › TuneDash*). With iCloud Drive on, finished recordings move to *iCloud Drive › TuneDash* and show up on the user's other devices, so a drive recorded on the iPhone can be watched on the iPad. Recording itself always writes to the device first (see [docs/gpx.md](docs/gpx.md#icloud-drive)). The screen stays on while recording. Recording runs only while the app is in the foreground: in the background iOS stops location updates, and after a pause of more than 10 seconds the track continues in a new segment. If the app is killed while recording, the next launch closes the file after the last complete point.
 
 ### Playing back a drive
 
@@ -181,7 +181,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Privacy
 
-TuneDash collects no data. In Release builds its only network use is the map in the recording viewer: Apple Maps loads the map tiles for the area shown. Location and recordings stay on the device unless you share a recording yourself. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
+TuneDash collects no data. In Release builds its only network use is Apple Maps: the map tiles in the recording viewer, and the town at the start of each recorded drive for the recordings list. Apart from those starting points, location and recordings stay on the device unless you share a recording yourself. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
 
 ## Credits
 
