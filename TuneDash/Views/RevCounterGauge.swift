@@ -75,7 +75,6 @@ private struct Dial: View {
             // Wide chrome bezel over a deep flange, then the dished face of the Smiths original.
             InstrumentCase.drawBezel(&context, center: c, radius: r, faceRadius: Chronometric.faceRadius, bezelInner: Chronometric.bezelInner)
             Chronometric.drawFace(&context, c, r)
-            drawRedlineBand(&context, c, r)
             Chronometric.drawScale(&context, c, r, scale)
             Chronometric.drawStopPin(&context, c, r)
             Chronometric.drawDisc(&context, c, r, light: Vintage.discLight, shade: Vintage.discShade)
@@ -85,28 +84,6 @@ private struct Dial: View {
             drawPrinting(&context, c, r)
             Chronometric.drawJewelLabel(&context, c, r, "SHIFT")
         }
-    }
-
-    /// Signal red enamel, deeper than the tell-tale's ruby.
-    private static let enamel = Color(red: 0.78, green: 0.09, blue: 0.06)
-
-    /// Red band painted on the scale track under the ticks, from the redline to the end of
-    /// the scale, as on a period rev counter; the ticks stay white over it.
-    private func drawRedlineBand(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
-        guard redline < scale.maximum else { return }
-        let inner = r * 0.69
-        let outer = r * (Chronometric.tickOuter + 0.012)
-        let from = scale.angle(redline)
-        let to = scale.angle(scale.maximum)
-        var band = Path()
-        band.addArc(center: c, radius: outer, startAngle: from, endAngle: to, clockwise: false)
-        band.addArc(center: c, radius: inner, startAngle: to, endAngle: from, clockwise: true)
-        band.closeSubpath()
-        // Enamel red, a little darker towards the rim where the face falls away.
-        context.fill(band, with: .radialGradient(
-            Gradient(colors: [Self.enamel, Self.enamel.opacity(0.8)]),
-            center: c, startRadius: inner, endRadius: outer
-        ))
     }
 
     /// Ladder-hatched danger sector on the disc, from the redline to the end of the scale.
