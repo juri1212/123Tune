@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The recorded drives: tap one to play it back on the map and the dashboard, share it
-/// as a GPX file, or swipe to delete it.
+/// The recorded drives, with the town each started in and how far it went: tap one to
+/// play it back on the map and the dashboard, share it as a GPX file, or swipe to delete it.
 struct RecordingsView: View {
     @Environment(DashboardModel.self) private var model
+    @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
 
     var body: some View {
         let recorder = model.recorder
@@ -20,7 +21,7 @@ struct RecordingsView: View {
                         row(recording, isRecording: recording.url == recorder.session?.url)
                     }
                 } footer: {
-                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. Tap one to replay it on the map, or swipe right to share it. Swipe left to delete one; that can't be undone. \(storageNote(usesICloud: recorder.usesICloud))")
+                    Text("Each recording is a GPX file with the track, the GPS speed and the ignition's readings, about once a second. The town where a drive started comes from Apple Maps. Tap one to replay it on the map, or swipe right to share it. Swipe left to delete one; that can't be undone. \(storageNote(usesICloud: recorder.usesICloud))")
                 }
             }
         }
@@ -40,6 +41,7 @@ struct RecordingsView: View {
                     .foregroundStyle(.red)
             }
         } else {
+            let entry = model.recorder.details.entry(for: recording)
             NavigationLink {
                 DriveViewer(recording: recording)
             } label: {
@@ -47,6 +49,11 @@ struct RecordingsView: View {
                     HStack(spacing: 6) {
                         Text(title)
                         if recording.isDemo { DemoTag() }
+                    }
+                    if let place = entry?.place, !place.isEmpty {
+                        Text(place)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 4) {
                         if !recording.isDownloaded {
@@ -59,12 +66,13 @@ struct RecordingsView: View {
                                 .accessibilityLabel("No GPS track, ignition data only")
                             Text("·")
                         }
-                        Text(details(recording))
+                        Text(details(recording, distance: entry?.distance))
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
             }
+            .task(id: recording) { model.recorder.details.load(recording) }
             // A file still only in iCloud can't be shared until it's downloaded.
             .contextMenu {
                 if recording.isDownloaded { shareLink(recording) }
@@ -98,13 +106,14 @@ struct RecordingsView: View {
         return "The files are in the Files app, under On My \(UIDevice.current.model) › TuneDash. With iCloud Drive on for TuneDash, they also show up on your other devices."
     }
 
-    /// `12 min · 340 KB`
-    private func details(_ recording: Recording) -> String {
+    /// `12 min · 24.3 km · 340 KB`, without the distance until the file has been read.
+    private func details(_ recording: Recording, distance: Double?) -> String {
         let length = Duration.seconds(recording.duration.rounded())
         let duration = recording.duration < 60
             ? length.formatted(.units(allowed: [.seconds], width: .abbreviated))
             : length.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-        return "\(duration) · \(recording.size.formatted(.byteCount(style: .file)))"
+        let parts = [duration, distance.map(speedUnit.distance(meters:)), recording.size.formatted(.byteCount(style: .file))]
+        return parts.compactMap(\.self).joined(separator: " · ")
     }
 }
 

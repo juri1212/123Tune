@@ -119,6 +119,9 @@ final class DriveRecorder {
     /// Whether finished recordings go to iCloud Drive.
     private(set) var usesICloud = false
 
+    /// Where each drive started and how far it went, for the lists.
+    let details = RecordingDetails()
+
     @ObservationIgnored private var file: GPXFile?
     @ObservationIgnored private var lastFix: CLLocation?
     /// True while the file's current segment has its `extensions` open for
@@ -312,6 +315,7 @@ final class DriveRecorder {
     func delete(_ recording: Recording) {
         guard recording.url != session?.url else { return }
         recordings.removeAll { $0.id == recording.id }
+        details.forget(recording)
         GPXFile.delete(recording.url) { [weak self] in self?.reload() }
     }
 }

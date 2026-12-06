@@ -575,21 +575,25 @@ private struct StepNumber: View {
     }
 }
 
-/// A recent drive: when it started and how long it ran.
+/// A recent drive: when and where it started, how long it ran and how far it went.
 private struct DriveRow: View {
     let recording: Recording
     let action: () -> Void
 
+    @Environment(DashboardModel.self) private var model
+    @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
+
     var body: some View {
+        let entry = model.recorder.details.entry(for: recording)
         Button(action: action) {
             HStack(spacing: 14) {
                 IconTile(symbol: "play.fill")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.day(of: recording.startedAt))
+                    Text(Self.title(of: recording.startedAt))
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                     HStack(spacing: 5) {
-                        Text(verbatim: "\(recording.startedAt.formatted(date: .omitted, time: .shortened)) · \(Self.length(of: recording))")
+                        Text(verbatim: summary(entry))
                         if !recording.isDownloaded {
                             Image(systemName: "icloud.and.arrow.down")
                                 .accessibilityLabel("In iCloud, not downloaded yet")
@@ -608,6 +612,21 @@ private struct DriveRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(RowButtonStyle())
+        .task(id: recording) { model.recorder.details.load(recording) }
+    }
+
+    /// `Kochel am See · 12 min · 24.3 km`; only the length until the file has been read.
+    private func summary(_ entry: RecordingDetails.Entry?) -> String {
+        let place = entry?.place.flatMap { $0.isEmpty ? nil : $0 }
+        return [place, Self.length(of: recording), entry?.distance.map(speedUnit.distance(meters:))]
+            .compactMap(\.self)
+            .joined(separator: " · ")
+    }
+
+    /// `Today at 14:30`, `Friday, 5 December at 14:30`.
+    private static func title(of date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return String(localized: "\(day(of: date)) at \(time)")
     }
 
     /// `Today`, `Yesterday`, `Friday, 5 December`, or with the year if it's
