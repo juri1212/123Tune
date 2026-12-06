@@ -12,7 +12,6 @@ struct SettingsSheet: View {
     @Binding var dialName: String
     @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
-    @AppStorage(BodyColour.storageKey) private var bodyColour = BodyColour.standard
     @Environment(\.openURL) private var openURL
     @State private var confirmingDemo = false
     @State private var confirmingDisconnect = false
@@ -49,6 +48,14 @@ struct SettingsSheet: View {
                 demoSection
 
                 Section {
+                    // The sheet covers the dashboard; show the rev counter here, its needle
+                    // on the redline, so scale, redline and name changes show as they're made.
+                    RevCounterGauge(rpm: redline, maxRPM: maxRPM, redline: redline, peakRPM: 0, isLive: true, dialName: dialName)
+                        .frame(height: 190)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .listRowBackground(DashBackground())
+                        .accessibilityHidden(true)
                     Stepper(value: $maxRPM, in: 4000...12000, step: 1000) {
                         LabeledContent("Scale", value: "\(Int(maxRPM)) rpm")
                     }
@@ -250,9 +257,7 @@ struct SettingsSheet: View {
                     Label("Recordings", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
             }
-            ColorPickerRow(title: "Body colour", selection: Binding(get: { bodyColour.color }, set: { bodyColour = BodyColour($0) })) {
-                Label("Body colour", systemImage: "car.side")
-            }
+            BodyColourRow()
         } header: {
             Text("Speed and recordings")
         } footer: {
