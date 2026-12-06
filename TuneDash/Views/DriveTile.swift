@@ -13,12 +13,16 @@ struct DriveTile: View {
     var onRecordTap: () -> Void
     /// Stops the running recording, after the tile asked to confirm.
     var onStopTap: () -> Void = {}
+    /// What the last recording saved, shown over the tile until dismissed.
+    var summary: DriveRecorder.Summary? = nil
+    var onShowRecordings: () -> Void = {}
+    var onDismissSummary: () -> Void = {}
 
-    /// The tile turns into a Keep / Stop choice for a few seconds after a tap on a
+    /// The tile turns into a Cancel / Stop choice for a few seconds after a tap on a
     /// running recording, so a stray touch on the road doesn't end the drive.
     @State private var confirmingStop = false
     /// Swallows the rest of a double tap: each tap that changes the tile
-    /// locks Record, Keep and Stop for a moment, so a quick second tap can't
+    /// locks Record, Cancel and Stop for a moment, so a quick second tap can't
     /// open the Stop confirmation or hit Stop by mistake.
     @State private var tapGuard = TapGuard()
 
@@ -26,14 +30,28 @@ struct DriveTile: View {
     private static let standstill = 0.5
 
     var body: some View {
+        // The confirmation lies over the readout and the Record button, which keep
+        // their place, so the tile never changes height and the dashboard stays put.
         HStack(spacing: 12) {
-            if confirmingStop, session != nil {
+            speedReadout
+            recordButton
+        }
+        .opacity(isCovered ? 0 : 1)
+        .accessibilityHidden(isCovered)
+        .allowsHitTesting(!isCovered)
+        .overlay {
+            if showingConfirmation {
                 stopConfirmation
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
-            } else {
-                speedReadout
-                    .transition(.opacity)
-                recordButton
+            } else if let summary {
+                DriveSummaryCard(
+                    summary: summary, unit: unit,
+                    onShowRecordings: onShowRecordings, onDismiss: onDismissSummary
+                )
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.96).combined(with: .opacity),
+                    removal: .opacity
+                ))
             }
         }
         .padding(.vertical, 10)
@@ -56,6 +74,9 @@ struct DriveTile: View {
         }
     }
 
+    private var showingConfirmation: Bool { confirmingStop && session != nil }
+    private var isCovered: Bool { showingConfirmation || summary != nil }
+
     private var stopConfirmation: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -66,8 +87,8 @@ struct DriveTile: View {
                 Text(stopDetail)
                     .font(Vintage.font(.footnote, size: 13))
                     .foregroundStyle(Vintage.ivory.opacity(0.8))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
@@ -76,7 +97,7 @@ struct DriveTile: View {
                 guard tapGuard.accept(at: .now) else { return }
                 confirmingStop = false
             } label: {
-                Text("Keep")
+                Text("Cancel")
                     .font(Vintage.font(.subheadline, size: 15))
                     .foregroundStyle(Vintage.ivory)
                     .padding(.horizontal, 14)
@@ -85,7 +106,8 @@ struct DriveTile: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(PressFeedbackStyle())
-                .accessibilityLabel("Keep recording")
+            .accessibilityLabel("Cancel")
+            .accessibilityHint("Goes on recording")
 
             Button {
                 guard tapGuard.accept(at: .now) else { return }
@@ -215,9 +237,9 @@ struct DriveTile: View {
     private var stopDetail: String {
         guard let session else { return "" }
         if session.isDemo { return "Saves the drive so far" }
-        if session.points > 0 { return "Saves the drive as GPX" }
-        if session.samples > 0 { return "Saves the engine data, without a GPS track" }
-        return "No GPS or engine data yet: nothing to save"
+        if session.points > 0 { return "Saves the drive" }
+        if session.samples > 0 { return "Saves engine data, no GPS track" }
+        return "Nothing to save yet"
     }
 }
 
@@ -262,6 +284,30 @@ private struct PressFeedbackStyle: ButtonStyle {
             onSpeedTap: {}, onRecordTap: {}
         )
         DriveTile(speed: nil, access: .notDetermined, unit: .kilometersPerHour, session: nil, onSpeedTap: {}, onRecordTap: {})
+    }
+    .padding()
+    .background(Color.black)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Summary") {
+    VStack {
+        DriveTile(
+            speed: 0, access: .allowed, unit: .kilometersPerHour, session: nil,
+            onSpeedTap: {}, onRecordTap: {},
+            summary: .init(fileName: "a.gpx", duration: 1834, distance: 23_400, points: 1800, ignitionPoints: 1800)
+        )
+        DriveTile(
+            speed: 0, access: .allowed, unit: .kilometersPerHour, session: nil,
+            onSpeedTap: {}, onRecordTap: {},
+            summary: .init(fileName: "a.gpx", duration: 412, distance: 0, points: 0, ignitionPoints: 0, samples: 405)
+        )
+        DriveTile(
+            speed: 0, access: .allowed, unit: .kilometersPerHour, session: nil,
+            onSpeedTap: {}, onRecordTap: {},
+            summary: .init(fileName: "a.gpx", duration: 38, distance: 0, points: 0, ignitionPoints: 0)
+        )
+        DriveTile(speed: 0, access: .allowed, unit: .kilometersPerHour, session: nil, onSpeedTap: {}, onRecordTap: {})
     }
     .padding()
     .background(Color.black)
