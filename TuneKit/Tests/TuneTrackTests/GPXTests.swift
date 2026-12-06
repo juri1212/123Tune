@@ -116,19 +116,101 @@ struct GPXTests {
         let cut = Data(body.utf8.dropLast(40))
         #expect(!GPX.isComplete(tail: cut.suffix(16)))
 
-        let keep = try #require(GPX.recoverableLength(of: cut))
-        let recovered = String(decoding: cut.prefix(keep), as: UTF8.self) + GPX.footer
+        let keep = try #require(GPX.recovery(of: cut))
+        #expect(keep.closing == GPX.footer)
+        let recovered = String(decoding: cut.prefix(keep.length), as: UTF8.self) + keep.closing
         let parsed = try ParsedGPX(recovered)
         #expect(parsed.points == 2)
 
         // Killed right after a segment break: the empty segment is dropped.
         let afterBreak = Data((Self.track(points, breakAfter: 2).dropLast(GPX.footer.utf8.count)).utf8)
-        let keepAfterBreak = try #require(GPX.recoverableLength(of: afterBreak))
-        #expect(try ParsedGPX(String(decoding: afterBreak.prefix(keepAfterBreak), as: UTF8.self) + GPX.footer).points == 3)
+        let keepAfterBreak = try #require(GPX.recovery(of: afterBreak))
+        #expect(try ParsedGPX(String(decoding: afterBreak.prefix(keepAfterBreak.length), as: UTF8.self) + keepAfterBreak.closing).points == 3)
 
         // Nothing but the header: nothing to recover.
         let headerOnly = GPX.header(creator: "TuneDash", name: "x", source: nil, time: Self.start)
-        #expect(GPX.recoverableLength(of: Data(headerOnly.utf8)) == nil)
+        #expect(GPX.recovery(of: Data(headerOnly.utf8)) == nil)
+    }
+
+    static func sample(_ seconds: Double, rpm: Double = 2450) -> IgnitionSample {
+        var live = cruising
+        live.rpm = rpm
+        return IgnitionSample(time: start.addingTimeInterval(seconds), ignition: live)
+    }
+
+    /// A drive as the recorder writes it when GPS drops out on the way: points,
+    /// then readings without a position, then points again in a new segment.
+    static func partialDrive(points before: Int, samples: Int, points after: Int) -> String {
+        var gpx = GPX.header(creator: "TuneDash 0.1 (7)", name: "Tunnel", source: nil, time: start)
+        var second = 0.0
+        for _ in 0..<before {
+            gpx += GPX.point(TrackPoint(time: start.addingTimeInterval(second), latitude: 48 + second * 0.0001, longitude: 11, ignition: cruising))
+            second += 1
+        }
+        if samples > 0 {
+            gpx += GPX.samplesStart
+            for _ in 0..<samples {
+                gpx += GPX.sample(sample(second))
+                second += 1
+            }
+            gpx += GPX.samplesEnd
+            if after > 0 { gpx += GPX.segmentBreak }
+        }
+        for _ in 0..<after {
+            gpx += GPX.point(TrackPoint(time: start.addingTimeInterval(second), latitude: 48 + second * 0.0001, longitude: 11, ignition: cruising))
+            second += 1
+        }
+        return gpx + GPX.footer
+    }
+
+    @Test func sampleWithoutPosition() {
+        #expect(GPX.sample(Self.sample(2.5)) == """
+                <tune:sample time="2026-12-01T06:55:14.500Z">
+                  <tune:rpm>2450</tune:rpm>
+                  <tune:advance>24.4</tune:advance>
+                  <tune:map>65</tune:map>
+                  <tune:temp>41</tune:temp>
+                  <tune:voltage>13.88</tune:voltage>
+                  <tune:coil>4.39</tune:coil>
+                  <tune:tuning>0</tune:tuning>
+                </tune:sample>
+
+        """)
+    }
+
+    /// Without any fix, the file has an empty segment with the readings in its
+    /// `extensions`, which is still well-formed GPX.
+    @Test func driveWithoutPositionParses() throws {
+        let parsed = try ParsedGPX(Self.partialDrive(points: 0, samples: 3, points: 0))
+        #expect(parsed.points == 0)
+        #expect(parsed.segments == 1)
+        #expect(parsed.values["\(GPX.tuneNamespace) rpm"]?.count == 3)
+
+        let tunnel = try ParsedGPX(Self.partialDrive(points: 2, samples: 3, points: 2))
+        #expect(tunnel.points == 4)
+        #expect(tunnel.segments == 2)
+        #expect(tunnel.values["\(GPX.tuneNamespace) rpm"]?.count == 7)
+    }
+
+    @Test func recoversCutOffRecordingWithoutPosition() throws {
+        let full = Self.partialDrive(points: 2, samples: 3, points: 0)
+        // Killed while writing the third sample, inside the segment's `extensions`.
+        let body = full.dropLast((GPX.samplesEnd + GPX.footer).utf8.count)
+        let cut = Data(body.utf8.dropLast(30))
+        let keep = try #require(GPX.recovery(of: cut))
+        #expect(keep.closing == GPX.samplesEnd + GPX.footer)
+        let recovered = try ParsedGPX(String(decoding: cut.prefix(keep.length), as: UTF8.self) + keep.closing)
+        #expect(recovered.points == 2)
+        #expect(recovered.values["\(GPX.tuneNamespace) rpm"]?.count == 4)
+
+        // Killed right after the fix came back: the samples' `extensions` is
+        // closed and the new segment opened, but no point written yet.
+        let back = Self.partialDrive(points: 2, samples: 3, points: 1)
+        let point = GPX.point(TrackPoint(time: Self.start.addingTimeInterval(5), latitude: 48.0005, longitude: 11, ignition: Self.cruising))
+        let beforePoint = Data(back.dropLast((point + GPX.footer).utf8.count).utf8)
+        let keepBack = try #require(GPX.recovery(of: beforePoint))
+        #expect(keepBack.closing == GPX.samplesEnd + GPX.footer)
+        #expect(try ParsedGPX(String(decoding: beforePoint.prefix(keepBack.length), as: UTF8.self) + keepBack.closing).points == 2)
     }
 }
 

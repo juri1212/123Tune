@@ -21,8 +21,9 @@ final class RecordingDetails {
         /// The file's size when it was read. Another size means the file changed.
         var size: Int64
         /// Meters along the track, not counting the gaps between segments, as
-        /// in the replay. Nil for a file without a track.
+        /// in the replay. Nil for a file without a GPS track.
         var distance: Double?
+        /// The first GPS fix.
         var startLatitude: Double?
         var startLongitude: Double?
         /// The town or city at the start. Empty if Apple knows none there,
@@ -70,7 +71,8 @@ final class RecordingDetails {
             if entry.place == nil, entry.start != nil { lookUpPlace(name) }
             return
         }
-        guard !reading.contains(name) else { return }
+        // Without a GPS track there's neither a town nor a distance to show.
+        guard recording.hasTrack, !reading.contains(name) else { return }
         guard recording.isDownloaded else {
             if downloading.insert(recording.url).inserted {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: recording.url)
@@ -110,10 +112,11 @@ final class RecordingDetails {
         var entry = Entry(size: size)
         switch result {
         case .success(let track):
-            if let timeline = TrackTimeline(track) {
+            // A drive recorded without any GPS fix has readings but no points.
+            if let timeline = TrackTimeline(track), let first = timeline.points.first {
                 entry.distance = timeline.totalDistance
-                entry.startLatitude = timeline.points[0].latitude
-                entry.startLongitude = timeline.points[0].longitude
+                entry.startLatitude = first.latitude
+                entry.startLongitude = first.longitude
             }
         case .failure(is GPXReadError):
             break

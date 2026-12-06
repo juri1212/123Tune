@@ -59,7 +59,7 @@ Fixes less accurate than 50 m are left out. A pause of more than 10 seconds betw
 
 ## Ignition readings
 
-Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too. A recording never takes readings from the demo's simulated engine. Recording in demo mode instead saves the played part of a sample drive whose readings are made up as well; its track's `src` starts with `TuneDash demo`.
+Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too. A recording never takes readings from the demo's simulated engine. Recording in demo mode instead saves the played part of a sample drive whose readings are made up as well; its track's `src` starts with `TuneDash demo`, its track `type` is `demo`, and its file name has ` (demo)` after the start time, such as `Drive 2026-12-01 07-55-12 (demo).gpx`. The recordings list marks it as a demo by that name. Its times run from when Record was tapped.
 
 | Element | Unit | Resolution | Channel |
 |---|---|---|---|
@@ -73,9 +73,33 @@ Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `t
 
 The unit sends its channels several times a second. A track point has one value per channel, sampled at the GPS fix, so short peaks between two fixes don't show.
 
+## Readings without a GPS fix
+
+A track point needs a position, so while the iPhone has no usable fix (in a garage, in a tunnel, or before the first fix after starting), TuneDash keeps the ignition's readings in `tune:sample` elements instead, about once a second. They start 5 seconds after the last usable fix and are only written while live data is arriving.
+
+The samples go in the current segment's own `extensions`, after its last point, which GPX 1.1 allows. When a fix comes back, a new `trkseg` starts, so other GPX tools show a break in the track where the readings without position are. Each `tune:sample` has its UTC time in a `time` attribute and the same channels as `tune:ignition`:
+
+```xml
+    <trkseg>
+      <trkpt …>…</trkpt>
+      <extensions>
+        <tune:sample time="2026-12-01T07:02:41.003Z">
+          <tune:rpm>2650</tune:rpm>
+          <tune:advance>26.0</tune:advance>
+          …
+        </tune:sample>
+        …
+      </extensions>
+    </trkseg>
+    <trkseg>
+      <trkpt …>…</trkpt>
+```
+
+A recording without a single usable fix is still saved when it has readings: its only `trkseg` holds no `trkpt`, just the samples, and the file name ends in `(no GPS)`, such as `Drive 2026-12-01 07-55-12 (no GPS).gpx`. The recordings list marks it, and its replay plays the gauges without a map. A recording with neither a fix nor readings isn't kept.
+
 ## Interrupted recordings
 
-The file is written as the drive goes on. If iOS ends the app during a recording, the next launch closes the file after the last complete track point, so the drive up to that point is kept.
+The file is written as the drive goes on. If iOS ends the app during a recording, the next launch closes the file after the last complete track point or sample, so the drive up to that point is kept.
 
 ## iCloud Drive
 

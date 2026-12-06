@@ -46,7 +46,10 @@ struct RecordingsView: View {
                 DriveViewer(recording: recording)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    HStack(spacing: 6) {
+                        Text(title)
+                        if recording.isDemo { DemoTag() }
+                    }
                     if let place = entry?.place, !place.isEmpty {
                         Text(place)
                             .font(.subheadline)
@@ -56,6 +59,12 @@ struct RecordingsView: View {
                         if !recording.isDownloaded {
                             Image(systemName: "icloud.and.arrow.down")
                                 .accessibilityLabel("In iCloud, not downloaded yet")
+                        }
+                        if !recording.hasTrack {
+                            Text("\(Image(systemName: "location.slash")) No GPS")
+                                .foregroundStyle(.orange)
+                                .accessibilityLabel("No GPS track, ignition data only")
+                            Text("·")
                         }
                         Text(details(recording, distance: entry?.distance))
                     }
@@ -105,5 +114,20 @@ struct RecordingsView: View {
             : length.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
         let parts = [duration, distance.map(speedUnit.distance(meters:)), recording.size.formatted(.byteCount(style: .file))]
         return parts.compactMap(\.self).joined(separator: " · ")
+    }
+}
+
+/// Marks the sample drive a demo recording saved, so it isn't taken for one of
+/// the car's.
+struct DemoTag: View {
+    var body: some View {
+        Label("Demo", systemImage: "play.circle.fill")
+            .labelStyle(.titleAndIcon)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.purple)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(.purple.opacity(0.15), in: Capsule())
+            .accessibilityLabel("Demo drive, not recorded from your car")
     }
 }

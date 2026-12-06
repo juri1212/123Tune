@@ -31,7 +31,7 @@ struct DriveSummaryCard: View {
             if summary.isSaved {
                 HStack(alignment: .bottom, spacing: 12) {
                     stat("TIME", duration)
-                    stat("DISTANCE", unit.distance(meters: summary.distance))
+                    stat("DISTANCE", summary.hasTrack ? unit.distance(meters: summary.distance) : "No GPS")
                     Spacer(minLength: 0)
                     Button(action: onShowRecordings) {
                         Label("View", systemImage: DashboardView.recordingsSymbol)
@@ -69,9 +69,11 @@ struct DriveSummaryCard: View {
 
     private var note: String? {
         if !summary.isSaved {
-            return "No GPS fix arrived, so no file was kept. Try outdoors, with a clear view of the sky."
+            return "Neither a GPS fix nor ignition data arrived, so no file was kept. Without GPS, a recording still keeps the ignition's readings while the 123\\TUNE+ is connected."
         }
         if summary.isDemo { return "The sample run up the Kesselberg hairpins, as far as it got, with simulated readings." }
+        if !summary.hasTrack { return "No GPS fix arrived, so there's no track. The ignition's readings are saved and play back on the gauges." }
+        if summary.samples > 0 { return "GPS was lost for part of the drive. The ignition's readings from then are saved without a track." }
         if summary.ignitionPoints == 0 { return "Recorded without ignition data." }
         if summary.ignitionPoints < summary.points {
             return "\(summary.ignitionPoints) of \(summary.points) points have ignition data."
@@ -105,6 +107,10 @@ struct DriveSummaryCard: View {
         DriveSummaryCard(
             summary: .init(fileName: "a.gpx", duration: 754, distance: 5_230, points: 700, ignitionPoints: 0),
             unit: .milesPerHour, onShowRecordings: {}, onDismiss: {}
+        )
+        DriveSummaryCard(
+            summary: .init(fileName: "a.gpx", duration: 412, distance: 0, points: 0, ignitionPoints: 0, samples: 405),
+            unit: .kilometersPerHour, onShowRecordings: {}, onDismiss: {}
         )
         DriveSummaryCard(
             summary: .init(fileName: "a.gpx", duration: 38, distance: 0, points: 0, ignitionPoints: 0),

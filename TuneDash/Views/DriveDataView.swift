@@ -41,19 +41,21 @@ nonisolated struct DriveStats: Sendable {
         var recorded: TimeInterval = 0
         var flags = (advance: false, temperature: false, voltage: false, pressure: false, coil: false)
 
-        let count = timeline.points.count
-        let speeds = timeline.points.indices.map { timeline.sample(atElapsed: timeline.elapsed[$0]).speed }
-        for i in 0..<count {
-            let point = timeline.points[i]
-            let t = timeline.elapsed[i]
-            if i > 0, timeline.segmentIndex[i] == timeline.segmentIndex[i - 1] {
-                recorded += t - timeline.elapsed[i - 1]
-            }
-            if let speed = speeds[i], speed > (topSpeed ?? -1) {
+        // Every moment recorded, readings without a GPS fix included, so a drive
+        // with no track still has its revs.
+        let moments = timeline.recordedElapsed.map { timeline.sample(atElapsed: $0) }
+        var segments: [Int] = []
+        for i in moments.indices {
+            let t = moments[i].elapsed
+            let continues = timeline.continuesRecording(at: i)
+            segments.append(i == 0 ? 0 : segments[i - 1] + (continues ? 0 : 1))
+            // Only time with a fix on both sides counts toward the average speed.
+            if continues, moments[i].hasFix, moments[i - 1].hasFix { recorded += t - moments[i - 1].elapsed }
+            if let speed = moments[i].speed, speed > (topSpeed ?? -1) {
                 topSpeed = speed
                 topSpeedElapsed = t
             }
-            if let live = point.ignition {
+            if let live = moments[i].ignition {
                 if let rpm = live.rpm, rpm > (maxRPM ?? -1) {
                     maxRPM = rpm
                     maxRPMElapsed = t
@@ -66,25 +68,26 @@ nonisolated struct DriveStats: Sendable {
             }
         }
 
-        // Average each run of points that falls in the same bucket and segment, so long
+        // Average each run of moments that falls in the same bucket and stretch, so long
         // drives plot quickly and the lines break at the gaps.
+        let count = moments.count
         var series: [Point] = []
         let buckets = max(1, min(maxPoints, count))
         var start = 0
         while start < count {
             let bucket = start * buckets / count
             var end = start + 1
-            while end < count, end * buckets / count == bucket, timeline.segmentIndex[end] == timeline.segmentIndex[start] {
+            while end < count, end * buckets / count == bucket, segments[end] == segments[start] {
                 end += 1
             }
             let range = start..<end
-            let speedValues = range.compactMap { speeds[$0] }
-            let rpmValues = range.compactMap { timeline.points[$0].ignition?.rpm }
+            let speedValues = range.compactMap { moments[$0].speed }
+            let rpmValues = range.compactMap { moments[$0].ignition?.rpm }
             series.append(Point(
                 id: series.count,
-                elapsed: range.reduce(0) { $0 + timeline.elapsed[$1] } / Double(range.count),
-                distance: range.reduce(0) { $0 + timeline.distances[$1] } / Double(range.count),
-                segment: timeline.segmentIndex[start],
+                elapsed: range.reduce(0) { $0 + moments[$1].elapsed } / Double(range.count),
+                distance: range.reduce(0) { $0 + moments[$1].distance } / Double(range.count),
+                segment: segments[start],
                 speed: speedValues.isEmpty ? nil : speedValues.reduce(0, +) / Double(speedValues.count),
                 rpm: rpmValues.isEmpty ? nil : rpmValues.reduce(0, +) / Double(rpmValues.count)
             ))
@@ -302,7 +305,7 @@ struct DriveDataView: View {
                     value: stats.maxRPM.map { String(format: "%.0f rpm", ($0 / 10).rounded() * 10) } ?? "—",
                     action: stats.maxRPM == nil ? nil : { seek(stats.maxRPMElapsed) }
                 )
-                SummaryStat(title: "Distance", value: speedUnit.distance(meters: timeline.totalDistance))
+                SummaryStat(title: "Distance", value: timeline.hasPosition ? speedUnit.distance(meters: timeline.totalDistance) : "No GPS")
                 SummaryStat(title: "Duration", value: Self.duration(timeline.duration))
                 if let average = stats.averageSpeed {
                     SummaryStat(title: "Avg. speed", value: String(format: "%.0f %@", speedUnit.speed(metersPerSecond: average), speedUnit.symbol))

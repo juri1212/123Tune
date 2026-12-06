@@ -95,6 +95,10 @@ final class DashboardModel {
     /// True while the gauges show the simulated engine instead of a car.
     var isDemo: Bool { target == .demo }
 
+    /// The unit that's saved to reconnect to, such as the car the demo
+    /// disconnected. Nil if none was chosen.
+    var savedTarget: ConnectionTarget? { Self.savedTarget }
+
     @ObservationIgnored private var link: TuneLink?
     @ObservationIgnored private var decoder = TuneStreamDecoder()
     @ObservationIgnored private var lastFrameAt: Date?
@@ -413,6 +417,8 @@ final class DashboardModel {
             isStale = stale
             if stale, status == .connected { DebugLog.log(.data, "No live frame for \(Int(Self.idleAfter)) s") }
         }
+        // Without a GPS fix, the recorder keeps the readings on their own.
+        if recorder.isRecording { recorder.addReadings(isStale || isDemo ? nil : live) }
         guard status == .connected else { return }
         pollIfIdle(at: now)
         isEngineOff = isStale && lastReportAt.map { now.timeIntervalSince($0) < Self.reportLifetime } == true

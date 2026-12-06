@@ -11,6 +11,9 @@ struct DashboardView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var showingSettings = false
+    @State private var showingConnection = false
+    /// Settings asked for from the connection sheet, opened once that's closed.
+    @State private var settingsAfterConnection = false
     @State private var showingRecordings = false
     @State private var showingLocationOff = false
     @State private var finishedRecording: DriveRecorder.Summary?
@@ -51,6 +54,17 @@ struct DashboardView: View {
         .background(DashBackground())
         .sheet(isPresented: $showingSettings) {
             SettingsSheet(maxRPM: $maxRPM, redline: $redline, dialName: $dialName)
+        }
+        .sheet(isPresented: $showingConnection, onDismiss: {
+            if settingsAfterConnection {
+                settingsAfterConnection = false
+                showingSettings = true
+            }
+        }) {
+            ConnectionDetailsSheet {
+                settingsAfterConnection = true
+                showingConnection = false
+            }
         }
         .sheet(isPresented: $showingRecordings) {
             NavigationStack {
@@ -137,14 +151,12 @@ struct DashboardView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            StatusBadge(
-                status: model.status,
-                target: model.target,
-                isStale: model.isStale,
-                isEngineOff: model.isEngineOff,
-                updateRate: model.updateRate,
-                firmware: model.firmware
-            )
+            Button {
+                showingConnection = true
+            } label: {
+                StatusBadge(summary: model.connectionSummary)
+            }
+            .buttonStyle(.plain)
             // The badge keeps its width; the Recordings button gives way.
             .layoutPriority(1)
             Spacer(minLength: 0)
