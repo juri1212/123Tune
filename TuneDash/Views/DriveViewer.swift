@@ -178,7 +178,7 @@ private struct DrivePlayback: View {
     @State private var pagerFrame = CGRect.zero
     /// Points the data page's handle is dragged up, while dragging.
     @State private var lift: CGFloat = 0
-    /// Height of the controls below the dash in portrait.
+    /// Height of the controls below the map and the dash.
     @State private var controlsHeight: CGFloat = 0
 
     private var timeline: TrackTimeline { drive.timeline }
@@ -187,80 +187,132 @@ private struct DrivePlayback: View {
     var body: some View {
         let sample = timeline.sample(atElapsed: elapsed)
         GeometryReader { proxy in
-            // Portrait shows the wheel down to its hub, the spokes going on into the dark of
-            // the footwell, with the slider below; landscape has the slider over the lower
-            // part of the wheel.
-            let compact = proxy.size.width > proxy.size.height * 1.15
-            let footroomSizes: CGFloat = compact ? 0 : 0.62
-            let footroomPoints: CGFloat = compact ? 56 : 0
-            let size = CockpitDash.size(
-                width: proxy.size.width,
-                height: compact ? proxy.size.height * 0.66 : proxy.size.height * 0.68 - 100,
-                footroom: footroomPoints, footroomSizes: footroomSizes
-            )
-            let dashHeight = CockpitDash.height(size: size, footroom: footroomPoints + footroomSizes * size)
-            // The data page can be pulled up over the map, to a third of it or all of it.
-            let fullMap = max(0, proxy.size.height - dashHeight - (compact ? 0 : controlsHeight))
-            let restingMap = page == .data ? dataMap.height(of: fullMap) : fullMap
-            let map = page == .data ? min(fullMap, max(0, restingMap - lift)) : fullMap
+            // Portrait: the map above the dash, the wheel down to its hub, the controls below.
+            // Landscape: the map beside the dash, so it keeps a fair share of the short
+            // screen, and the controls in one row below both, clear of the wheel.
+            let landscape = proxy.size.width > proxy.size.height * 1.15
+            let room = landscape ? landscapeRoom(proxy) : portraitRoom(proxy)
+            let stack = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             VStack(spacing: 0) {
-                windscreen(sample, showsButtons: map >= 70)
-                    // Out of sight also under the navigation bar, where it runs on.
-                    .opacity(map < 1 ? 0 : 1)
-                // Only the dash turns over to the numbers; the map and the slider stay put.
-                TabView(selection: $page) {
-                    PagerPage(pager: pagerFrame) {
-                        CockpitDash(
-                            readings: readings(sample),
-                            maxRPM: maxRPM, redline: redline, dialName: dialName,
-                            speedUnit: speedUnit, temperatureUnit: temperatureUnit, paint: bodyColour,
-                            steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
-                            plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
-                            size: size, footroom: footroomPoints + footroomSizes * size
-                        )
-                    }
-                    .tag(PlaybackPage.cockpit)
-
-                    PagerPage(pager: pagerFrame) {
-                        DriveDataView(
-                            drive: drive, sample: sample, axis: shownAxis,
-                            speedUnit: speedUnit, temperatureUnit: temperatureUnit, redline: redline,
-                            wide: compact,
-                            // Clear of the screen's corners and, in landscape, the controls
-                            // laid over the bottom of the dash.
-                            insets: EdgeInsets(
-                                top: 14,
-                                leading: proxy.safeAreaInsets.leading,
-                                bottom: compact ? 56 : 0,
-                                trailing: proxy.safeAreaInsets.trailing
-                            )
-                        ) { seconds in
-                            isPlaying = false
-                            elapsed = seconds
-                        }
-                    }
-                    .tag(PlaybackPage.data)
+                stack {
+                    windscreen(sample, showsButtons: room.map >= (landscape ? 120 : 70))
+                        // Out of sight also under the navigation bar, where it runs on.
+                        .opacity(room.map < 1 ? 0 : 1)
+                        .frame(width: landscape ? room.map : nil)
+                    pager(sample, proxy: proxy, room: room, landscape: landscape)
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: dashHeight + fullMap - map)
-                .overlay(alignment: .top) {
-                    if page == .data { mapHandle(fullMap: fullMap, restingMap: restingMap) }
-                }
-                // The dash runs out to the screen's edges.
-                .ignoresSafeArea(edges: .horizontal)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pagerFrame = $0 }
-                .overlay(alignment: .bottom) {
-                    if compact { controls(sample, compact: true) }
-                }
-                if !compact {
-                    controls(sample, compact: false)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-                }
+                // Side by side, the map and the dash share the whole width, corners and all.
+                .ignoresSafeArea(edges: landscape ? .horizontal : [])
+                controls(sample, compact: landscape)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
             }
             .animation(.snappy, value: page)
         }
         .task(id: isPlaying) { await play() }
         .onDisappear { isPlaying = false }
+    }
+
+    /// How the screen is shared between the map and the dash.
+    private struct Room {
+        /// Diameter of the large instruments.
+        var size: CGFloat
+        /// Points of dash below the instruments.
+        var footroom: CGFloat
+        /// The map's height in portrait or width in landscape: with the cockpit, and now.
+        var fullMap: CGFloat
+        var restingMap: CGFloat
+        var map: CGFloat
+    }
+
+    /// The data page can be pulled over the map, to a third of it or all of it; the cockpit
+    /// always has the whole map.
+    private func room(size: CGFloat, footroom: CGFloat, fullMap: CGFloat) -> Room {
+        let restingMap = page == .data ? dataMap.height(of: fullMap) : fullMap
+        let map = page == .data ? min(fullMap, max(0, restingMap - lift)) : fullMap
+        return Room(size: size, footroom: footroom, fullMap: fullMap, restingMap: restingMap, map: map)
+    }
+
+    private func portraitRoom(_ proxy: GeometryProxy) -> Room {
+        let footroomSizes: CGFloat = 0.62
+        let size = CockpitDash.size(
+            width: proxy.size.width, height: proxy.size.height * 0.68 - 100, footroomSizes: footroomSizes
+        )
+        let footroom = footroomSizes * size
+        let dashHeight = CockpitDash.height(size: size, footroom: footroom)
+        return room(size: size, footroom: footroom, fullMap: max(0, proxy.size.height - dashHeight - controlsHeight))
+    }
+
+    private func landscapeRoom(_ proxy: GeometryProxy) -> Room {
+        let height = max(0, proxy.size.height - controlsHeight)
+        // The dash runs out under the trailing corner, where it keeps its instruments
+        // clear of the screen's edge: it's centred, so that costs it the inset on each side.
+        let inset = proxy.safeAreaInsets.trailing
+        let target = CockpitDash.size(width: 10_000, height: height, footroomSizes: 0.62)
+        var needed = target * 3.8 + 16
+        while needed < proxy.size.width, CockpitDash.size(width: needed, height: height, footroomSizes: 0.62) < target - 0.5 {
+            needed += 8
+        }
+        // Widths across the whole screen, safe areas included.
+        let width = proxy.size.width + proxy.safeAreaInsets.leading + inset
+        let dashWidth = min(max(needed + 2 * inset, width * 0.45), width * 0.62)
+        let size = CockpitDash.size(width: dashWidth - 2 * inset, height: height, footroomSizes: 0.62)
+        // The wheel goes on to the controls.
+        let footroom = max(0, height - CockpitDash.height(size: size, footroom: 0))
+        return room(size: size, footroom: footroom, fullMap: width - dashWidth)
+    }
+
+    /// The dash, which turns over to the numbers; the map and the slider stay put.
+    private func pager(_ sample: TrackTimeline.Sample, proxy: GeometryProxy, room: Room, landscape: Bool) -> some View {
+        // Out under the corners the pager's pages shift by half the difference.
+        let trailing = proxy.safeAreaInsets.trailing
+        let leading = !landscape || room.map < 1 ? proxy.safeAreaInsets.leading : 0
+        let shift = (trailing - leading) / 2
+        return TabView(selection: $page) {
+            PagerPage(pager: pagerFrame, shift: shift) {
+                CockpitDash(
+                    readings: readings(sample),
+                    maxRPM: maxRPM, redline: redline, dialName: dialName,
+                    speedUnit: speedUnit, temperatureUnit: temperatureUnit, paint: bodyColour,
+                    steering: SteeringWheel.angle(turnRate: timeline.turnRate(atElapsed: sample.elapsed), speed: sample.speed),
+                    plate: timeline.hasIgnition ? nil : "NO IGNITION DATA",
+                    size: room.size, footroom: room.footroom
+                )
+            }
+            .tag(PlaybackPage.cockpit)
+
+            PagerPage(pager: pagerFrame, shift: shift) {
+                DriveDataView(
+                    drive: drive, sample: sample, axis: shownAxis,
+                    speedUnit: speedUnit, temperatureUnit: temperatureUnit, redline: redline,
+                    wide: landscape && pagerFrame.width > 680,
+                    // Clear of the screen's corners and the map's handle.
+                    insets: EdgeInsets(
+                        top: landscape ? 0 : 14,
+                        leading: landscape && room.map >= 1 ? 14 : proxy.safeAreaInsets.leading,
+                        bottom: 0,
+                        trailing: proxy.safeAreaInsets.trailing
+                    )
+                ) { seconds in
+                    isPlaying = false
+                    elapsed = seconds
+                }
+            }
+            .tag(PlaybackPage.data)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        // In landscape it takes what the map leaves, out under the trailing corner.
+        .frame(height: landscape ? nil : CockpitDash.height(size: room.size, footroom: room.footroom) + room.fullMap - room.map)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: landscape ? .leading : .top) {
+            if page == .data {
+                mapHandle(room: room, landscape: landscape)
+                    // Clear of the screen's corner with the map hidden.
+                    .padding(.leading, landscape && room.map < 1 ? max(0, proxy.safeAreaInsets.leading - 22) : 0)
+            }
+        }
+        // The dash runs out to the screen's edges.
+        .ignoresSafeArea(edges: .horizontal)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pagerFrame = $0 }
     }
 
     /// Two dots, as on the Home Screen, for the dash's two pages; a swipe across the dash
@@ -288,22 +340,24 @@ private struct DrivePlayback: View {
         }
     }
 
-    /// The grabber at the top of the data page: drag it up to shrink the map to a third or
-    /// hide it, down to bring it back; a tap steps through the three.
-    private func mapHandle(fullMap: CGFloat, restingMap: CGFloat) -> some View {
-        Capsule()
+    /// The grabber at the top of the data page, or at its side in landscape: drag it
+    /// towards the map to shrink it to a third or hide it, back to bring it back; a tap
+    /// steps through the three.
+    private func mapHandle(room: Room, landscape: Bool) -> some View {
+        func along(_ size: CGSize) -> CGFloat { landscape ? size.width : size.height }
+        return Capsule()
             .fill(Color.secondary.opacity(0.6))
-            .frame(width: 36, height: 5)
-            .frame(width: 120, height: 22)
+            .frame(width: landscape ? 5 : 36, height: landscape ? 36 : 5)
+            .frame(width: landscape ? 22 : 120, height: landscape ? 120 : 22)
             .contentShape(.rect)
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                    .onChanged { lift = -$0.translation.height }
+                    .onChanged { lift = -along($0.translation) }
                     .onEnded { drag in
                         // Snap to the size nearest where the throw would end.
-                        let target = restingMap + drag.predictedEndTranslation.height
+                        let target = room.restingMap + along(drag.predictedEndTranslation)
                         let nearest = PlaybackMapSize.allCases.min {
-                            abs($0.height(of: fullMap) - target) < abs($1.height(of: fullMap) - target)
+                            abs($0.height(of: room.fullMap) - target) < abs($1.height(of: room.fullMap) - target)
                         } ?? dataMap
                         withAnimation(.snappy) {
                             dataMap = nearest
@@ -315,7 +369,7 @@ private struct DrivePlayback: View {
             .accessibilityElement()
             .accessibilityLabel("Map size")
             .accessibilityValue(dataMap.name)
-            .accessibilityHint("Drag up for more room for the numbers.")
+            .accessibilityHint(landscape ? "Drag left for more room for the numbers." : "Drag up for more room for the numbers.")
             .accessibilityAddTraits(.isButton)
             .accessibilityAdjustableAction { direction in
                 withAnimation(.snappy) { stepMap(by: direction == .increment ? 1 : -1, wrapping: false) }
@@ -359,12 +413,9 @@ private struct DrivePlayback: View {
     }
 
     /// The slider and its buttons in the dark of the footwell, where the wheel fades out:
-    /// below the dash, or in landscape over the lower part of the wheel.
+    /// below the dash, or in landscape in one row below the map and the dash.
     private func controls(_ sample: TrackTimeline.Sample, compact: Bool) -> some View {
-        let fade: CGFloat = compact ? 40 : 18
-        // Over the wheel the footwell lets it show through; over the data it hides the
-        // numbers scrolling under the controls.
-        let shade = compact && page == .cockpit ? 0.6 : 1
+        let fade: CGFloat = compact ? 10 : 18
         return scrubber(sample, compact: compact)
             .frame(maxWidth: compact ? 760 : 620)
             .padding(.horizontal)
@@ -374,11 +425,11 @@ private struct DrivePlayback: View {
             .background {
                 VStack(spacing: 0) {
                     LinearGradient(
-                        colors: [Self.footwell.opacity(0), Self.footwell.opacity(shade)],
+                        colors: [Self.footwell.opacity(0), Self.footwell],
                         startPoint: .top, endPoint: .bottom
                     )
                     .frame(height: fade)
-                    Self.footwell.opacity(shade)
+                    Self.footwell
                 }
                 .padding(.top, -fade)
                 .ignoresSafeArea(edges: [.horizontal, .bottom])
@@ -590,9 +641,13 @@ private struct DrivePlayback: View {
 
 /// One page of the replay's pager, laid out over exactly the pager's frame. The pager's
 /// pages don't get the screen's safe area right (after turning to landscape a page can
-/// sit half a navigation bar too high), so the page ignores it and measures instead.
+/// sit half a navigation bar too high, or half a corner inset to the side), so the page
+/// ignores it, measures and shifts instead.
 private struct PagerPage<Content: View>: View {
     var pager: CGRect
+    /// How far right to move the page: run out into a horizontal safe area, the pager's
+    /// pages sit half of it off to the side.
+    var shift: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -601,6 +656,8 @@ private struct PagerPage<Content: View>: View {
             content
                 .padding(.top, pager.isEmpty ? 0 : pager.minY - frame.minY)
                 .padding(.bottom, pager.isEmpty ? 0 : frame.maxY - pager.maxY)
+                .padding(.leading, shift)
+                .padding(.trailing, -shift)
         }
         .ignoresSafeArea()
     }
