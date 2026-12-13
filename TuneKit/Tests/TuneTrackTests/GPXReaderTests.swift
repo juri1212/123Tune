@@ -43,6 +43,25 @@ struct GPXReaderTests {
 
     /// Another app's GPX 1.0 file: speed in the point, a waypoint and a route
     /// to skip, a point without a time and one going back in time.
+    @Test func readsTheGForces() throws {
+        let g = GForce(lateral: 0.42, longitudinal: -0.31, lateralPeak: 0.55, longitudinalPeak: -0.48)
+        let points = [
+            TrackPoint(time: Self.start, latitude: 1, longitude: 2, ignition: GPXTests.cruising, gForce: g),
+            // Without ignition data, the sensors still count.
+            TrackPoint(time: Self.start + 1, latitude: 1, longitude: 2, gForce: GForce(lateral: -0.004, longitudinal: 0, lateralPeak: 0.01, longitudinalPeak: 0)),
+            TrackPoint(time: Self.start + 2, latitude: 1, longitude: 2),
+        ]
+        let xml = GPXTests.track(points)
+        #expect(xml.contains("<tune:gforce>"))
+        #expect(xml.contains("<tune:lateral>0.42</tune:lateral>"))
+        let read = try GPX.read(Data(xml.utf8)).segments.flatMap { $0 }
+        #expect(read[0].gForce == g)
+        #expect(read[0].ignition?.rpm == 2450)
+        #expect(read[1].gForce == GForce(lateral: 0, longitudinal: 0, lateralPeak: 0.01, longitudinalPeak: 0))
+        #expect(read[1].ignition == nil)
+        #expect(read[2].gForce == nil)
+    }
+
     @Test func readsOtherAppsFiles() throws {
         let xml = """
         <?xml version="1.0"?>

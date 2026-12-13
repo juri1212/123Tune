@@ -14,11 +14,15 @@ public struct TrackPoint: Equatable, Sendable {
     public var course: Double?
     /// The ignition's latest readings, or nil when no live data was arriving.
     public var ignition: LiveData?
+    /// The car's acceleration since the previous point, from the iPhone's
+    /// motion sensors. Nil before the recorder has learned which way the
+    /// car's forward is, and in recordings without them.
+    public var gForce: GForce?
 
     public init(
         time: Date, latitude: Double, longitude: Double,
         elevation: Double? = nil, speed: Double? = nil, course: Double? = nil,
-        ignition: LiveData? = nil
+        ignition: LiveData? = nil, gForce: GForce? = nil
     ) {
         self.time = time
         self.latitude = latitude
@@ -27,6 +31,7 @@ public struct TrackPoint: Equatable, Sendable {
         self.speed = speed
         self.course = course
         self.ignition = ignition
+        self.gForce = gForce
     }
 }
 
@@ -106,7 +111,8 @@ public enum GPX {
         if let course = point.course { motion.append("<gpxtpx:course>\(format(course, 1))</gpxtpx:course>") }
 
         let readings = point.ignition.map(ignitionElements) ?? []
-        if !motion.isEmpty || !readings.isEmpty {
+        let gForce = point.gForce.map(gForceElements) ?? []
+        if !motion.isEmpty || !readings.isEmpty || !gForce.isEmpty {
             lines.append("        <extensions>")
             if !motion.isEmpty {
                 lines.append("          <gpxtpx:TrackPointExtension>")
@@ -117,6 +123,11 @@ public enum GPX {
                 lines.append("          <tune:ignition>")
                 lines += readings.map { "            " + $0 }
                 lines.append("          </tune:ignition>")
+            }
+            if !gForce.isEmpty {
+                lines.append("          <tune:gforce>")
+                lines += gForce.map { "            " + $0 }
+                lines.append("          </tune:gforce>")
             }
             lines.append("        </extensions>")
         }
@@ -186,6 +197,14 @@ public enum GPX {
             element("coil", live.coilCurrent, 2),
             live.tuningMode.map { "<tune:tuning>\($0 ? 1 : 0)</tune:tuning>" },
         ].compactMap { $0 }
+    }
+
+    /// `lateral`, `longitudinal` and their peaks, to 0.01 g.
+    private static func gForceElements(_ g: GForce) -> [String] {
+        [
+            ("lateral", g.lateral), ("longitudinal", g.longitudinal),
+            ("lateralPeak", g.lateralPeak), ("longitudinalPeak", g.longitudinalPeak),
+        ].map { "<tune:\($0)>\(format($1, 2))</tune:\($0)>" }
     }
 
     /// Fixed decimals with a period, whatever the locale.
