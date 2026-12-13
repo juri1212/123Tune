@@ -32,4 +32,39 @@ struct DemoDriveTests {
             #expect(ignition.tuningMode == false)
         }
     }
+
+    /// The g-forces fit the drive: cornering toward the way the track bends,
+    /// braking where the speed drops, at a relaxed pace.
+    @Test func gForcesMatchTheTrack() throws {
+        let track = try GPX.read(contentsOf: Self.url)
+        let timeline = try #require(TrackTimeline(track))
+        #expect(timeline.hasGForce)
+        let points = track.segments.flatMap { $0 }
+        var agree = 0, disagree = 0
+        for (i, point) in points.enumerated() {
+            let g = try #require(point.gForce)
+            for value in [g.lateral, g.longitudinal, g.lateralPeak, g.longitudinalPeak] {
+                #expect(abs(value) <= 0.4)
+            }
+            #expect(abs(g.lateralPeak) >= abs(g.lateral) - 0.01)
+            #expect(abs(g.longitudinalPeak) >= abs(g.longitudinal) - 0.01)
+            // Standing for the whole second before the point.
+            if point.speed == 0, i == 0 || points[i - 1].speed == 0 {
+                #expect(abs(g.lateral) <= 0.01 && abs(g.longitudinal) <= 0.01)
+            }
+            // Turn rate from the GPS courses, positive to the right.
+            if abs(g.lateral) >= 0.08, let rate = timeline.turnRate(atElapsed: timeline.elapsed[i]), abs(rate) >= 3 {
+                if (rate > 0) == (g.lateral > 0) { agree += 1 } else { disagree += 1 }
+            }
+            if i > 0, let speed = point.speed, let before = points[i - 1].speed {
+                let expected = (speed - before) / 9.80665
+                #expect(abs(g.longitudinal - expected) <= 0.05)
+            }
+        }
+        #expect(agree >= 20)
+        #expect(disagree <= agree / 10)
+        #expect(points.contains { ($0.gForce?.lateralPeak ?? 0) > 0.12 })
+        #expect(points.contains { ($0.gForce?.lateralPeak ?? 0) < -0.12 })
+        #expect(points.contains { ($0.gForce?.longitudinalPeak ?? 0) < -0.12 })
+    }
 }

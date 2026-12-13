@@ -6,8 +6,10 @@ taken from OpenStreetMap through the public OSRM router. Route data
 (c) OpenStreetMap contributors, ODbL: https://www.openstreetmap.org/copyright
 
 Everything else is made up, deterministically: a speed that follows the bends,
-a four-speed classic car's revs, and the advance a 123\\TUNE+ would show with
-the simulator's curves (TuneKit/Sources/TuneEngine/IgnitionMap.swift).
+a four-speed classic car's revs, the advance a 123\\TUNE+ would show with
+the simulator's curves (TuneKit/Sources/TuneEngine/IgnitionMap.swift), and the
+g-forces that speed and those bends give, as the app's motion sensors would
+record them (docs/gpx.md, G-forces).
 
     python3 tools/make-demo-drive.py [route.json] > TuneDash/Demo/DemoDrive.gpx
 
@@ -42,8 +44,13 @@ RPM_CURVE = [(500, 0), (700, 0), (800, 0), (1000, 4), (1500, 12), (1800, 17), (3
 MAP_CURVE = [(0, 11), (29, 11), (30, 11), (40, 11), (88, 0), (100, 0), (200, 0)]
 MAP_CURVE_START_RPM = 1200
 
+GRAVITY = 9.80665
+G_STEPS = 10  # samples per second for the g-forces' averages and peaks
+
 T0 = datetime(2026, 6, 20, 9, 30, 0, tzinfo=timezone.utc)
 random.seed(123)
+# The g-forces' noise has its own generator, so the other readings stay as they were.
+g_noise = random.Random(35)
 
 
 def load_route():
@@ -103,14 +110,19 @@ def main():
     path = smooth
 
     # Fastest speed each bend allows, from the radius through points 12 m apart.
+    # The curvature keeps its sign for the g-forces: positive bending right.
     limit = []
+    curvature = []
     k = 6
     for i in range(n):
         a, b, c = path[max(0, i - k)], path[i], path[min(n - 1, i + k)]
         ab, bc, ca = math.dist(a, b), math.dist(b, c), math.dist(c, a)
-        cross = abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+        signed = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        cross = abs(signed)
         radius = ab * bc * ca / (2 * cross) if cross > 1e-6 else 1e9
         limit.append(min(TOP_SPEED, max(HAIRPIN_SPEED, math.sqrt(LATERAL * radius))))
+        # x east, y north: a positive cross product turns left.
+        curvature.append(-math.copysign(1 / radius, signed) if cross > 1e-6 else 0.0)
 
     # Accelerate and brake within those limits, from rest to rest.
     v = limit[:]
@@ -126,15 +138,27 @@ def main():
     for i in range(1, n):
         times.append(times[-1] + STEP_M / max((v[i - 1] + v[i]) / 2, 0.3))
 
+    def locate(t):
+        """The path step at t seconds after pulling away, and how far into it."""
+        if t <= 0:
+            return 0, 0.0
+        if t >= times[-1]:
+            return n - 2, 1.0
+        i = next(j for j in range(1, n) if times[j] >= t) - 1
+        return i, (t - times[i]) / (times[i + 1] - times[i])
+
+    def g_force(t):
+        """The car's acceleration in g at t: toward the right, and along it."""
+        i, f = locate(t)
+        speed = v[i] + f * (v[i + 1] - v[i])
+        bend = curvature[i] + f * (curvature[i + 1] - curvature[i])
+        h = 0.05
+        along = (state(t + h)[2] - state(t - h)[2]) / (2 * h)
+        return speed * speed * bend / GRAVITY, along / GRAVITY
+
     def state(t):
         """Position, speed and heading at t seconds after pulling away."""
-        if t <= 0:
-            i, f = 0, 0.0
-        elif t >= times[-1]:
-            i, f = n - 2, 1.0
-        else:
-            i = next(j for j in range(1, n) if times[j] >= t) - 1
-            f = (t - times[i]) / (times[i + 1] - times[i])
+        i, f = locate(t)
         x = path[i][0] + f * (path[i + 1][0] - path[i][0])
         y = path[i][1] + f * (path[i + 1][1] - path[i][1])
         speed = v[i] + f * (v[i + 1] - v[i])
@@ -180,6 +204,16 @@ def main():
         voltage += ((14.2 if rpm > 1100 else 13.8) - voltage) * 0.6
         coil = 3.1 - rpm / 8000 * 0.7 + random.uniform(-0.03, 0.03)
 
+        # Averages and peaks over the second before the point, as the app records
+        # them, with a little of the road's shake the filter lets through.
+        if 0 < t <= driving:
+            samples = [g_force(t - 1 + (j + 1) / G_STEPS) for j in range(G_STEPS)]
+        else:
+            samples = [(0.0, 0.0)] * G_STEPS
+        shake = 0.012 if moving else 0.003
+        lateral = [s[0] + g_noise.gauss(0, shake) for s in samples]
+        longitudinal = [s[1] + g_noise.gauss(0, shake) for s in samples]
+
         lat = lat0 + y / my
         lon = lon0 + x / mx
         points.append({
@@ -189,6 +223,8 @@ def main():
             "course": course if moving else None,
             "rpm": rpm, "advance": advance(rpm, kpa), "map": kpa,
             "temp": temp, "voltage": voltage + random.uniform(-0.03, 0.03), "coil": coil,
+            "lateral": sum(lateral) / G_STEPS, "longitudinal": sum(longitudinal) / G_STEPS,
+            "lateral_peak": max(lateral, key=abs), "longitudinal_peak": max(longitudinal, key=abs),
         })
 
     write(points)
@@ -199,11 +235,22 @@ def main():
         f"{len(points)} points, {total} s, {distance:.0f} m, top {max(p['speed'] for p in points) * 3.6:.0f} km/h",
         file=sys.stderr,
     )
+    print(
+        f"g-forces: up to {max(abs(p['lateral_peak']) for p in points):.2f} g cornering, "
+        f"{-min(p['longitudinal_peak'] for p in points):.2f} g braking, "
+        f"{max(p['longitudinal_peak'] for p in points):.2f} g accelerating",
+        file=sys.stderr,
+    )
 
 
 def write(points):
     def stamp(time):
         return time.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    def g(value):
+        # As the app writes them: two decimals, no "-0.00".
+        text = f"{value:.2f}"
+        return "0.00" if text == "-0.00" else text
 
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -239,6 +286,12 @@ def write(points):
             f"            <tune:coil>{p['coil']:.2f}</tune:coil>",
             "            <tune:tuning>0</tune:tuning>",
             "          </tune:ignition>",
+            "          <tune:gforce>",
+            f"            <tune:lateral>{g(p['lateral'])}</tune:lateral>",
+            f"            <tune:longitudinal>{g(p['longitudinal'])}</tune:longitudinal>",
+            f"            <tune:lateralPeak>{g(p['lateral_peak'])}</tune:lateralPeak>",
+            f"            <tune:longitudinalPeak>{g(p['longitudinal_peak'])}</tune:longitudinalPeak>",
+            "          </tune:gforce>",
             "        </extensions>",
             "      </trkpt>",
         ]
