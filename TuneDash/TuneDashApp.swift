@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct TuneDashApp: App {
     @State private var model: DashboardModel
+    @AppStorage(DashLook.storageKey) private var look = DashLook.british
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -17,6 +18,7 @@ struct TuneDashApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(\.dashLook, look)
                 .preferredColorScheme(.dark)
                 .tint(Vintage.ivory)
         }

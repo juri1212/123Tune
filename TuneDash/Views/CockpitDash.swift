@@ -392,3 +392,22 @@ private struct DashShell: View {
     }
     .ignoresSafeArea()
 }
+
+#Preview("Cockpit, German look") {
+    let readings = DashReadings(
+        rpm: 3150, peakRPM: 4400, speed: 26, voltage: 14.1, temperature: 52, advance: 31.4,
+        trip: 12_340, odometer: 34_020
+    )
+    VStack(spacing: 0) {
+        LinearGradient(colors: [Color(red: 0.45, green: 0.6, blue: 0.8), Color(red: 0.75, green: 0.8, blue: 0.7)], startPoint: .top, endPoint: .bottom)
+        CockpitDash(
+            readings: readings, maxRPM: 6000, redline: 4500, dialName: "TUNEDASH",
+            speedUnit: .kilometersPerHour, temperatureUnit: .celsius, paint: .standard, steering: 0,
+            plate: nil, size: 100, footroom: 90
+        )
+        Color(white: 0.03)
+            .frame(height: 110)
+    }
+    .environment(\.dashLook, .german)
+    .ignoresSafeArea()
+}

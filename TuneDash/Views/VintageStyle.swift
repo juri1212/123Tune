@@ -86,6 +86,8 @@ enum Vintage {
         .init(color: cream(0.90), location: 1.00),
     ])
     static let trim = AngularGradient(gradient: trimStops, center: .center)
+    /// Polished chrome edging, for plates in the German look.
+    static let chromeTrim = AngularGradient(gradient: chromeStops, center: .center)
 
     /// Cream centre disc, with a faint spun-finish sheen.
     static let discStops = Gradient(stops: [
@@ -153,17 +155,19 @@ enum InstrumentCase {
     }
 }
 
-/// A black instrument plate with a thin cream edge, for tiles and badges.
+/// A black instrument plate with a thin edge, for tiles and badges: cream in the British
+/// look, polished chrome like the instrument rings in the German one.
 struct TrimPlate<S: InsettableShape>: ViewModifier {
     let shape: S
     var lineWidth: CGFloat = 2.5
+    @Environment(\.dashLook) private var look
 
     func body(content: Content) -> some View {
         content
             .background(
                 shape.fill(LinearGradient(colors: [Vintage.faceLight, Vintage.faceDark], startPoint: .top, endPoint: .bottom))
             )
-            .overlay(shape.strokeBorder(Vintage.trim, lineWidth: lineWidth))
+            .overlay(shape.strokeBorder(look == .german ? Vintage.chromeTrim : Vintage.trim, lineWidth: lineWidth))
             .overlay(shape.inset(by: lineWidth).strokeBorder(Color.black.opacity(0.7), lineWidth: 1))
     }
 }

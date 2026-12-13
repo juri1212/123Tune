@@ -2,14 +2,18 @@ import CoreBluetooth
 import SwiftUI
 import TuneProtocol
 
-/// Settings: the 123\TUNE+ connection, the demo, the gauges, units and
-/// recordings, and the debug log. The dashboard opens it with the gear button.
+/// Settings: the 123\TUNE+ connection, the demo, the dashboard's look and layout, the
+/// gauges, units and recordings, and the debug log. The dashboard opens it with the gear
+/// button.
 struct SettingsSheet: View {
     @Environment(DashboardModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Binding var maxRPM: Double
     @Binding var redline: Double
     @Binding var dialName: String
+    /// Closes Settings and starts arranging the dashboard.
+    var onArrange: () -> Void = {}
+    @AppStorage(DashLook.storageKey) private var look = DashLook.british
     @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.localDefault
     @AppStorage(SpeedUnit.storageKey) private var speedUnit = SpeedUnit.localDefault
     @Environment(\.openURL) private var openURL
@@ -46,6 +50,8 @@ struct SettingsSheet: View {
                 #endif
 
                 demoSection
+
+                dashboardSection
 
                 Section {
                     // The sheet covers the dashboard; show the rev counter here, its needle
@@ -90,6 +96,7 @@ struct SettingsSheet: View {
                     }
                 }
             }
+            .environment(\.dashLook, look)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -111,6 +118,30 @@ struct SettingsSheet: View {
             .onDisappear {
                 model.bluetooth.stopScan()
             }
+        }
+    }
+
+    /// The look of the instruments, and the way into arranging the dashboard.
+    private var dashboardSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                ForEach(DashLook.allCases) { option in
+                    LookTile(look: option, isSelected: look == option, maxRPM: maxRPM, redline: redline, dialName: dialName) {
+                        withAnimation(.easeInOut(duration: 0.25)) { look = option }
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+            .listRowBackground(DashBackground())
+            Button {
+                onArrange()
+            } label: {
+                Label("Arrange dashboard", systemImage: "square.grid.2x2")
+            }
+        } header: {
+            Text("Dashboard")
+        } footer: {
+            Text("The look is for every instrument, here and in replays. Arrange moves the gauges, changes their size, adds a speedometer or takes gauges away. On the dashboard you can also touch and hold a gauge.")
         }
     }
 
@@ -332,5 +363,59 @@ struct SettingsSheet: View {
 
     private func signal(_ rssi: Int) -> Double {
         min(1, max(0, Double(rssi + 95) / 45))
+    }
+}
+
+/// One look to choose: a small rev counter drawn in it, its name and a line about it.
+private struct LookTile: View {
+    let look: DashLook
+    let isSelected: Bool
+    let maxRPM: Double
+    let redline: Double
+    let dialName: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                RevCounterGauge(rpm: min(3000, redline), maxRPM: maxRPM, redline: redline, peakRPM: 0, isLive: true, dialName: dialName)
+                    .environment(\.dashLook, look)
+                    .frame(height: 112)
+                VStack(spacing: 2) {
+                    Text(look.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(look.detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2, reservesSpace: true)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.white.opacity(isSelected ? 0.08 : 0))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isSelected ? Vintage.ivory : Color.white.opacity(0.12), lineWidth: isSelected ? 2 : 1)
+            )
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Vintage.ivory, Color.black)
+                        .padding(6)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(look.title) look")
+        .accessibilityValue(look.detail)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }

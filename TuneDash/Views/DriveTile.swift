@@ -27,7 +27,7 @@ struct DriveTile: View {
     @State private var tapGuard = TapGuard()
 
     /// Below this, GPS jitter would show a parked car moving.
-    private static let standstill = 0.5
+    static let standstill = 0.5
 
     var body: some View {
         // The confirmation lies over the readout and the Record button, which keep
