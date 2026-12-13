@@ -26,7 +26,7 @@ let package = Package(
         // The simulated engine and ignition: tune-sim streams it, the app's demo mode runs it.
         .target(name: "TuneEngine", dependencies: ["TuneProtocol"]),
         // The dashboard's logic that doesn't need UIKit, here so it can be unit tested.
-        .target(name: "TuneDashCore"),
+        .target(name: "TuneDashCore", dependencies: ["TuneTrack"]),
         .executableTarget(
             name: "TuneSim",
             dependencies: ["TuneProtocol", "TuneEngine"],
@@ -47,6 +47,6 @@ let package = Package(
         .testTarget(name: "TuneProtocolTests", dependencies: ["TuneProtocol"]),
         .testTarget(name: "TuneTrackTests", dependencies: ["TuneTrack"]),
         .testTarget(name: "TuneEngineTests", dependencies: ["TuneEngine", "TuneProtocol"]),
-        .testTarget(name: "TuneDashCoreTests", dependencies: ["TuneDashCore"]),
+        .testTarget(name: "TuneDashCoreTests", dependencies: ["TuneDashCore", "TuneTrack"]),
     ]
 )

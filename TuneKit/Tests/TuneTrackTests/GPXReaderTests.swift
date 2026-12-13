@@ -43,6 +43,25 @@ struct GPXReaderTests {
 
     /// Another app's GPX 1.0 file: speed in the point, a waypoint and a route
     /// to skip, a point without a time and one going back in time.
+    @Test func readsTheGForces() throws {
+        let g = GForce(lateral: 0.42, longitudinal: -0.31, lateralPeak: 0.55, longitudinalPeak: -0.48)
+        let points = [
+            TrackPoint(time: Self.start, latitude: 1, longitude: 2, ignition: GPXTests.cruising, gForce: g),
+            // Without ignition data, the sensors still count.
+            TrackPoint(time: Self.start + 1, latitude: 1, longitude: 2, gForce: GForce(lateral: -0.004, longitudinal: 0, lateralPeak: 0.01, longitudinalPeak: 0)),
+            TrackPoint(time: Self.start + 2, latitude: 1, longitude: 2),
+        ]
+        let xml = GPXTests.track(points)
+        #expect(xml.contains("<tune:gforce>"))
+        #expect(xml.contains("<tune:lateral>0.42</tune:lateral>"))
+        let read = try GPX.read(Data(xml.utf8)).segments.flatMap { $0 }
+        #expect(read[0].gForce == g)
+        #expect(read[0].ignition?.rpm == 2450)
+        #expect(read[1].gForce == GForce(lateral: 0, longitudinal: 0, lateralPeak: 0.01, longitudinalPeak: 0))
+        #expect(read[1].ignition == nil)
+        #expect(read[2].gForce == nil)
+    }
+
     @Test func readsOtherAppsFiles() throws {
         let xml = """
         <?xml version="1.0"?>
@@ -153,6 +172,38 @@ struct TrackTimelineTests {
         // No recorded speed: worked out from the neighbours.
         #expect(abs(try #require(sample.speed) - 8.34) < 0.05)
         #expect(sample.course == 0)
+    }
+
+    @Test func interpolatesTheGForcesWithinASegmentOnly() throws {
+        func g(_ lateral: Double, _ longitudinal: Double) -> GForce {
+            GForce(lateral: lateral, longitudinal: longitudinal, lateralPeak: lateral * 2, longitudinalPeak: longitudinal * 2)
+        }
+        let points = [
+            TrackPoint(time: Self.start, latitude: 1, longitude: 2, gForce: g(0.2, -0.1)),
+            TrackPoint(time: Self.start + 1, latitude: 1, longitude: 2.0001, gForce: g(0.4, 0.1)),
+            TrackPoint(time: Self.start + 2, latitude: 1, longitude: 2.0002),
+            // After a gap.
+            TrackPoint(time: Self.start + 30, latitude: 1, longitude: 2.0003, gForce: g(-0.3, 0)),
+            TrackPoint(time: Self.start + 31, latitude: 1, longitude: 2.0004, gForce: g(-0.1, 0)),
+        ]
+        let track = GPXTrack(segments: [Array(points[0..<3]), Array(points[3...])])
+        let timeline = try #require(TrackTimeline(track))
+        #expect(timeline.hasGForce)
+
+        let half = try #require(timeline.sample(atElapsed: 0.5).gForce)
+        #expect(abs(half.lateral - 0.3) < 1e-9)
+        #expect(abs(half.longitudinal) < 1e-9)
+        #expect(abs(half.lateralPeak - 0.6) < 1e-9)
+        // Toward a point without g-forces, the nearer point decides.
+        #expect(timeline.gForce(atElapsed: 1.4) == g(0.4, 0.1))
+        #expect(timeline.gForce(atElapsed: 1.6) == nil)
+        // Nothing in the gap, then the next segment's.
+        #expect(timeline.gForce(atElapsed: 10) == nil)
+        #expect(timeline.gForce(atElapsed: 30) == g(-0.3, 0))
+        #expect(abs((timeline.gForce(atElapsed: 30.5)?.lateral ?? 0) + 0.2) < 1e-9)
+
+        let without = try #require(TrackTimeline(GPXTrack(segments: [[TrackPoint(time: Self.start, latitude: 1, longitude: 2)]])))
+        #expect(!without.hasGForce)
     }
 
     @Test func holdsTheLastPointInAGap() {

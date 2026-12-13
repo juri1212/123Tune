@@ -96,6 +96,7 @@ private final class GPXReader: NSObject, XMLParserDelegate {
     private var speed: Double?
     private var course: Double?
     private var ignition: LiveData?
+    private var gForce: [String: Double] = [:]
 
     // The reading without a position being read.
     private var inSample = false
@@ -127,6 +128,7 @@ private final class GPXReader: NSObject, XMLParserDelegate {
             speed = nil
             course = nil
             ignition = nil
+            gForce = [:]
         default:
             break
         }
@@ -160,7 +162,11 @@ private final class GPXReader: NSObject, XMLParserDelegate {
 
     private func readPointElement(_ name: String, namespaceURI: String?, value: String) {
         if namespaceURI == GPX.tuneNamespace {
-            readIgnition(name, value)
+            if path.last == "gforce" {
+                if let number = Double(value), number.isFinite { gForce[name] = number }
+            } else {
+                readIgnition(name, value)
+            }
             return
         }
         switch name {
@@ -212,7 +218,19 @@ private final class GPXReader: NSObject, XMLParserDelegate {
         lastTime = time
         segment.append(TrackPoint(
             time: time, latitude: latitude, longitude: longitude,
-            elevation: elevation, speed: speed, course: course, ignition: ignition
+            elevation: elevation, speed: speed, course: course, ignition: ignition,
+            gForce: readGForce()
         ))
+    }
+
+    /// A point's `tune:gforce`, if it has both averages. A missing peak is
+    /// taken to be the average.
+    private func readGForce() -> GForce? {
+        guard let lateral = gForce["lateral"], let longitudinal = gForce["longitudinal"] else { return nil }
+        return GForce(
+            lateral: lateral, longitudinal: longitudinal,
+            lateralPeak: gForce["lateralPeak"] ?? lateral,
+            longitudinalPeak: gForce["longitudinalPeak"] ?? longitudinal
+        )
     }
 }

@@ -47,7 +47,8 @@ nonisolated struct Recording: Identifiable, Equatable, Sendable {
 
 /// Records drives as GPX files: one track point per GPS fix (about once a
 /// second) with speed and course, plus the ignition's readings while live
-/// data is arriving.
+/// data is arriving and the car's g-forces once the motion sensors know
+/// which way is forward (see `MotionTracker`).
 ///
 /// Without a usable fix, in a garage or a tunnel, the readings are still
 /// written about once a second, without a position (see `GPX.sample`). A
@@ -71,6 +72,8 @@ final class DriveRecorder {
         var points = 0
         /// Points that carry the ignition's readings.
         var ignitionPoints = 0
+        /// Points that carry the car's g-forces.
+        var gForcePoints = 0
         /// Readings written without a position, while there was no fix.
         var samples = 0
         /// When the last usable fix arrived.
@@ -163,8 +166,9 @@ final class DriveRecorder {
         DebugLog.log(.recording, "Demo recording started")
     }
 
-    /// Adds a fix to the track. `ignition` is nil when no live data is arriving.
-    func add(_ fix: CLLocation, ignition: LiveData?) {
+    /// Adds a fix to the track. `ignition` is nil when no live data is
+    /// arriving, `gForce` before the motion sensors know which way is forward.
+    func add(_ fix: CLLocation, ignition: LiveData?, gForce: GForce? = nil) {
         guard var session, let file else { return }
         // Skip inaccurate fixes, and the cached one Core Location may deliver first.
         guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= Self.maxAccuracy,
@@ -184,9 +188,10 @@ final class DriveRecorder {
                 session.distance += fix.distance(from: lastFix)
             }
         }
-        file.append(GPX.point(TrackPoint(fix, ignition: ignition)))
+        file.append(GPX.point(TrackPoint(fix, ignition: ignition, gForce: gForce)))
         session.points += 1
         if ignition != nil { session.ignitionPoints += 1 }
+        if gForce != nil { session.gForcePoints += 1 }
         if session.hasNoFix { DebugLog.log(.recording, "GPS fix back") }
         session.lastFixAt = .now
         session.hasNoFix = false
@@ -250,7 +255,7 @@ final class DriveRecorder {
                 self?.reload()
                 self?.cloud.upload(except: self?.session?.url)
             }
-            DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s: \(summary.points) points, \(summary.ignitionPoints) with ignition data, \(summary.samples) reading(s) without a fix, \(session.segments) segment(s)")
+            DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s: \(summary.points) points, \(summary.ignitionPoints) with ignition data, \(session.gForcePoints) with g-forces, \(summary.samples) reading(s) without a fix, \(session.segments) segment(s)")
         } else {
             file.discard { [weak self] in self?.reload() }
             DebugLog.log(.recording, "Recording stopped after \(Int(summary.duration)) s with neither a usable GPS fix nor ignition data. File removed")
@@ -321,7 +326,7 @@ final class DriveRecorder {
 }
 
 private extension TrackPoint {
-    init(_ fix: CLLocation, ignition: LiveData?) {
+    init(_ fix: CLLocation, ignition: LiveData?, gForce: GForce?) {
         self.init(
             time: fix.timestamp,
             latitude: fix.coordinate.latitude,
@@ -329,7 +334,8 @@ private extension TrackPoint {
             elevation: fix.verticalAccuracy > 0 ? fix.altitude : nil,
             speed: fix.speed >= 0 ? fix.speed : nil,
             course: fix.course >= 0 ? fix.course : nil,
-            ignition: ignition
+            ignition: ignition,
+            gForce: gForce
         )
     }
 }

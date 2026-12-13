@@ -89,6 +89,7 @@ final class DashboardModel {
 
     let bluetooth = BluetoothCentral()
     let location = LocationTracker()
+    let motion = MotionTracker()
     let recorder = DriveRecorder()
 
     var peakRPM: Double { peak.rpm }
@@ -223,6 +224,7 @@ final class DashboardModel {
         }
         location.requestAccess()
         location.keepsRunningInBackground(true)
+        motion.start()
         recorder.start(creator: Self.appVersion, source: recordingSource)
     }
 
@@ -231,6 +233,7 @@ final class DashboardModel {
             return recorder.stopDemo(played: demoLink?.stopPlaying() ?? 0)
         }
         location.keepsRunningInBackground(false)
+        motion.stop()
         return recorder.stop()
     }
 
@@ -246,7 +249,7 @@ final class DashboardModel {
         guard recorder.isRecording else { return }
         // Stale readings would put an old rpm on a new position, and the demo
         // engine's on a real drive would pass for the car's.
-        recorder.add(fix, ignition: isStale || isDemo ? nil : live)
+        recorder.add(fix, ignition: isStale || isDemo ? nil : live, gForce: motion.reading(at: fix))
     }
 
     /// For the track's `src`: `iPhone GPS, 123\TUNE+ firmware 41-10-45`.

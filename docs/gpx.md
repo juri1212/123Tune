@@ -1,6 +1,6 @@
 # TuneDash GPX recordings
 
-**Record** on the dashboard saves a drive as a [GPX 1.1](https://www.topografix.com/GPX/1/1/) file. Each GPS fix (about one per second) becomes a track point with the position, the GPS speed and the 123\TUNE+'s latest readings. Any GPX tool shows the track. Tools that read Garmin's TrackPointExtension also show the speed. The ignition's readings are in their own namespace, which this page describes.
+**Record** on the dashboard saves a drive as a [GPX 1.1](https://www.topografix.com/GPX/1/1/) file. Each GPS fix (about one per second) becomes a track point with the position, the GPS speed, the 123\TUNE+'s latest readings and the car's g-forces from the iPhone's motion sensors. Any GPX tool shows the track. Tools that read Garmin's TrackPointExtension also show the speed. The ignition's readings are in their own namespace, which this page describes.
 
 Recording writes to the app's Documents folder. Tap a recording with the **Recordings** button on the dashboard (or under **Settings → Recordings**) to play it back on a map with the dashboard, swipe right to share it, or open the folder in the Files app under *On My iPhone › TuneDash*. With iCloud Drive on, finished recordings move to iCloud Drive (see [iCloud Drive](#icloud-drive)).
 
@@ -37,6 +37,12 @@ Recording writes to the app's Documents folder. Tap a recording with the **Recor
             <tune:coil>4.39</tune:coil>
             <tune:tuning>0</tune:tuning>
           </tune:ignition>
+          <tune:gforce>
+            <tune:lateral>0.18</tune:lateral>
+            <tune:longitudinal>-0.06</tune:longitudinal>
+            <tune:lateralPeak>0.24</tune:lateralPeak>
+            <tune:longitudinalPeak>-0.11</tune:longitudinalPeak>
+          </tune:gforce>
         </extensions>
       </trkpt>
       …
@@ -59,7 +65,7 @@ Fixes less accurate than 50 m are left out. A pause of more than 10 seconds betw
 
 ## Ignition readings
 
-Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too. A recording never takes readings from the demo's simulated engine. Recording in demo mode instead saves the played part of a sample drive whose readings are made up as well; its track's `src` starts with `TuneDash demo`, its track `type` is `demo`, and its file name has ` (demo)` after the start time, such as `Drive 2026-12-01 07-55-12 (demo).gpx`. The recordings list marks it as a demo by that name. Its times run from when Record was tapped.
+Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `tune`. The `tune:ignition` element holds the 123\TUNE+'s latest value on each channel when the fix arrived. It's left out while no live data is arriving: not connected, or no rpm frame for 2 seconds. A channel the unit hasn't sent yet is left out too. A recording never takes readings from the demo's simulated engine. Recording in demo mode instead saves the played part of a sample drive whose readings, and g-forces, are made up as well; its track's `src` starts with `TuneDash demo`, its track `type` is `demo`, and its file name has ` (demo)` after the start time, such as `Drive 2026-12-01 07-55-12 (demo).gpx`. The recordings list marks it as a demo by that name. Its times run from when Record was tapped.
 
 | Element | Unit | Resolution | Channel |
 |---|---|---|---|
@@ -72,6 +78,25 @@ Namespace `https://github.com/juri1212/123Tune/blob/main/docs/gpx.md`, prefix `t
 | `tune:tuning` | `1` when tuning mode is on, else `0` | | `4` |
 
 The unit sends its channels several times a second. A track point has one value per channel, sampled at the GPS fix, so short peaks between two fixes don't show.
+
+## G-forces
+
+The `tune:gforce` element holds the car's acceleration, from the iPhone's accelerometer and gyroscope, over the time since the previous track point (about a second). It's in the same namespace as the ignition's readings but has nothing to do with the ignition: it's there with or without a 123\TUNE+.
+
+| Element | Unit | Meaning |
+|---|---|---|
+| `tune:lateral` | g | average sideways acceleration, positive toward the right (a right-hand bend), negative toward the left |
+| `tune:longitudinal` | g | average acceleration along the car, positive speeding up, negative braking |
+| `tune:lateralPeak` | g | the sideways reading furthest from zero in that time, with its sign |
+| `tune:longitudinalPeak` | g | the reading along the car furthest from zero in that time, with its sign |
+
+1 g is 9.81 m/s². Values have two decimals. Readers should take a missing peak to be the average.
+
+The iPhone reads its sensors 50 times a second, and a low-pass filter at 2 Hz takes out the engine's and the road's shaking before the averages and peaks are taken. Gravity is removed, so a hill doesn't show as acceleration.
+
+The iPhone can sit in its mount at any angle, so TuneDash learns which way the car's forward is. Between two fixes above 3 m/s (11 km/h) it compares what the accelerometer measured with what GPS and the gyroscope say the car did: the change in GPS speed along the car, and the speed times the turn rate across it. Once 10 such fixes with enough acceleration agree well, usually within the first minute or two of a drive, it knows the angle, and points get a `tune:gforce` from then on. Points before that, and points while the iPhone is being tilted, such as taken out of its mount, have none. TuneDash keeps what it learned for the next drive, so with the iPhone in the same mount the g-forces start with the first point. Tilting the iPhone for more than 2 seconds starts the learning over; turning it about the vertical only is followed more slowly, as new fixes outweigh the old ones.
+
+Readings without a GPS fix (`tune:sample`) have no g-forces. A demo recording has made-up ones, worked out from the sample drive's speed and bends, on every point.
 
 ## Readings without a GPS fix
 

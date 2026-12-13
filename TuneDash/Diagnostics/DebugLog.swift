@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// so the log stays under about 8 MB.
 final class DebugLog {
     enum Category: String {
-        case app, bluetooth, tcp, link, data, gps, recording
+        case app, bluetooth, tcp, link, data, gps, motion, recording
     }
 
     struct Entry: Identifiable {
