@@ -20,6 +20,7 @@ struct DashboardView: View {
     @AppStorage(DashLook.storageKey) private var look = DashLook.british
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
     @State private var showingConnection = false
     /// Settings asked for from the connection sheet, opened once that's closed.
@@ -117,6 +118,8 @@ struct DashboardView: View {
         .padding()
         .background(DashBackground())
         .sensoryFeedback(.selection, trigger: moves)
+        .onChange(of: showsGForce, initial: true) { model.showsGForce = showsGForce }
+        .onDisappear { model.showsGForce = false }
         .sensoryFeedback(.impact(weight: .medium), trigger: isArranging) { _, new in new }
         .sheet(isPresented: $showingSettings, onDismiss: {
             if arrangeAfterSettings {
@@ -168,6 +171,7 @@ struct DashboardView: View {
         case .revCounter: revCounter
         case .rpmReadout: gaugeFooter
         case .speedometer: speedometer
+        case .gForce: gForceGauge
         case .temperature: SmallGauge.temperature(celsius: reading(model.live.temperature, whileEngineOff: true), unit: temperatureUnit).arrangeOnHold(start: startArranging)
         case .battery: SmallGauge.battery(volts: reading(model.live.voltage, whileEngineOff: true)).arrangeOnHold(start: startArranging)
         case .advance: SmallGauge.advance(degrees: reading(model.live.advance)).arrangeOnHold(start: startArranging)
@@ -195,6 +199,20 @@ struct DashboardView: View {
         )
         .onTapGesture { model.resetPeak() }
         .arrangeOnHold(start: startArranging)
+    }
+
+    /// The motion sensors' g-forces; tap to clear the peaks.
+    private var gForceGauge: some View {
+        GForceGauge(reading: model.gForce, peaks: model.gForcePeaks, status: model.gForceStatus)
+            .onTapGesture { model.resetGForcePeaks() }
+            .accessibilityAction(named: "Reset peaks") { model.resetGForcePeaks() }
+            .arrangeOnHold(start: startArranging)
+    }
+
+    /// The motion sensors run for the G-force gauge while it's on the dashboard and the
+    /// app is in front.
+    private var showsGForce: Bool {
+        layout.contains(.gForce) && scenePhase == .active
     }
 
     /// GPS speed, and the running recording's distance on the trip meter.

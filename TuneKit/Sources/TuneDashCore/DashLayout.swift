@@ -8,6 +8,9 @@ public enum DashElement: String, CaseIterable, Codable, Sendable, Identifiable {
     case rpmReadout
     /// GPS speed on a dial, with the running recording's distance on its trip meter.
     case speedometer
+    /// The car's g-forces from the motion sensors: a ball on a friction circle and the
+    /// strongest each way.
+    case gForce
     case temperature
     case battery
     case advance
@@ -32,7 +35,7 @@ public enum DashElement: String, CaseIterable, Codable, Sendable, Identifiable {
     public var defaultSize: DashSize {
         switch self {
         case .revCounter: .large
-        case .speedometer: .medium
+        case .speedometer, .gForce: .medium
         default: .small
         }
     }
