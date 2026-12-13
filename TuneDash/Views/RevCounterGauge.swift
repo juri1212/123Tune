@@ -1,11 +1,16 @@
 import SwiftUI
 
-/// Rev counter modelled on a 1950s Smiths chronometric instrument: polished chrome bezel,
-/// dished charcoal face with squared off-white numerals (×100 r/min), a silver-white centre
-/// disc carrying the maker's name and a ladder-hatched danger sector, and a chrome hub cap.
-/// A red tell-tale needle holds the peak (faded while it's only held, with no live data)
-/// and a jewel lights at the redline. With no data the
-/// needle drops back below zero onto its stop pin, like an instrument with the ignition off.
+/// Rev counter in the dashboard's look. British: a 1950s Smiths chronometric instrument,
+/// with a polished chrome bezel, a dished charcoal face with squared off-white numerals
+/// (×100 r/min), a silver-white centre disc carrying the maker's name and a ladder-hatched
+/// danger sector, and a chrome hub cap; a jewel lights at the redline. German: a matt black
+/// face in a thin chrome ring, pale green figures, printed green and red bands for the
+/// working range and the redline, and two lamps in the centre, green while the engine
+/// turns and red over the redline.
+///
+/// A red tell-tale needle holds the peak (faded while it's only held, with no live data).
+/// With no data the needle drops back below zero onto its stop, like an instrument with the
+/// ignition off.
 struct RevCounterGauge: View {
     var rpm: Double
     var maxRPM: Double
@@ -21,6 +26,8 @@ struct RevCounterGauge: View {
     static let defaultDialName = "TUNEDASH"
     static let dialNameLimit = 20
 
+    @Environment(\.dashLook) private var look
+
     private var scale: Chronometric.Scale {
         Chronometric.Scale(maximum: maxRPM, minorStep: 500, majorStep: 1000, numeralDivisor: 100)
     }
@@ -33,12 +40,23 @@ struct RevCounterGauge: View {
             let size = min(proxy.size.width, proxy.size.height)
             let r = size / 2
             ZStack {
-                Dial(scale: scale, redline: redline, dialName: dialName)
-                Chronometric.WarningJewel(color: Vintage.ruby, lit: overRedline, r: r)
-                if peakRPM > 0 { telltale(r) }
-                Chronometric.Needle(degrees: needleDegrees, r: r)
-                Chronometric.Hub(r: r)
-                Chronometric.Glass(r: r)
+                switch look {
+                case .british:
+                    Dial(scale: scale, redline: redline, dialName: dialName)
+                    Chronometric.WarningJewel(color: Vintage.ruby, lit: overRedline, r: r)
+                    if peakRPM > 0 { telltale(r, length: 0.7) }
+                    Chronometric.Needle(degrees: needleDegrees, r: r)
+                    Chronometric.Hub(r: r)
+                    Chronometric.Glass(r: r)
+                case .german:
+                    GermanDial(scale: scale, redline: redline, dialName: dialName)
+                    German.Lamp(color: Vintage.lamp, lit: isLive, r: r, x: -0.12, y: -0.21)
+                    German.Lamp(color: German.red, lit: overRedline, r: r, x: 0.12, y: -0.21)
+                    if peakRPM > 0 { telltale(r, length: 0.8) }
+                    German.Needle(degrees: needleDegrees, r: r)
+                    German.Hub(r: r)
+                    German.Glass(r: r)
+                }
             }
             .frame(width: size, height: size)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -50,8 +68,8 @@ struct RevCounterGauge: View {
     }
 
     /// Thin red peak-hold needle that stays where the main needle last peaked.
-    private func telltale(_ r: CGFloat) -> some View {
-        NeedleShape(tail: 0, root: 0.01, tip: 0.005, length: 0.7)
+    private func telltale(_ r: CGFloat, length: CGFloat) -> some View {
+        NeedleShape(tail: 0, root: 0.01, tip: 0.005, length: length)
             .fill(Vintage.ruby.opacity(isPeakHeld ? 0.3 : 0.9))
             .frame(width: 2 * r, height: 2 * r)
             .shadow(color: .black.opacity(0.5), radius: r * 0.008, x: r * 0.006, y: r * 0.012)
@@ -129,6 +147,29 @@ private struct Dial: View {
     }
 }
 
+/// The German look's static instrument: ring, face, scale, bands, centre ring and printing.
+private struct GermanDial: View {
+    let scale: Chronometric.Scale
+    let redline: Double
+    let dialName: String
+
+    var body: some View {
+        Canvas { context, size in
+            let r = min(size.width, size.height) / 2
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            German.drawCase(&context, c, r)
+            // The working range from about half the redline, then the redline's own band.
+            let top = min(redline, scale.maximum)
+            German.drawBand(&context, c, r, scale, from: (top * 0.5 / 500).rounded() * 500, to: top, color: German.green)
+            German.drawBand(&context, c, r, scale, from: top, to: min(scale.maximum, top + scale.maximum / 10), color: German.red, solid: true)
+            German.drawScale(&context, c, r, scale)
+            German.drawRing(&context, c, r)
+            German.drawDialName(&context, c, r, dialName, y: 0.24, width: 0.52)
+            German.drawLegend(&context, c, r, ["RPM", "×100"], y: 0.6)
+        }
+    }
+}
+
 #Preview("Cruising") {
     RevCounterGauge(rpm: 3250, maxRPM: 6000, redline: 5500, peakRPM: 4400, isLive: true)
         .padding()
@@ -157,4 +198,15 @@ private struct Dial: View {
     RevCounterGauge(rpm: 7400, maxRPM: 12000, redline: 9500, peakRPM: 8200, isLive: true, dialName: "VINTAGE MOTOR WORKS")
         .padding()
         .background(Color.black)
+}
+
+#Preview("German look") {
+    HStack {
+        RevCounterGauge(rpm: 3250, maxRPM: 6000, redline: 4500, peakRPM: 4400, isLive: true)
+        RevCounterGauge(rpm: 5600, maxRPM: 8000, redline: 5500, peakRPM: 5700, isLive: true, dialName: "VINTAGE MOTOR WORKS")
+        RevCounterGauge(rpm: 0, maxRPM: 12000, redline: 9500, peakRPM: 4400, isLive: false, isPeakHeld: true)
+    }
+    .environment(\.dashLook, .german)
+    .padding()
+    .background(Color.black)
 }

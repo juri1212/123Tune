@@ -36,6 +36,8 @@ struct SmallGauge: View {
     /// The value as VoiceOver reads it, such as `13.8 V`.
     var reading: String?
 
+    @Environment(\.dashLook) private var look
+
     /// Needle angle at the low end of the scale (lower left), 0° pointing right and
     /// angles growing clockwise. The scale runs anticlockwise from there to lower right.
     static let startAngle = 135.0
@@ -56,7 +58,7 @@ struct SmallGauge: View {
             let size = min(proxy.size.width, proxy.size.height)
             let r = size / 2
             ZStack {
-                SmallDial(face: face)
+                SmallDial(face: face, look: look)
                 needle(r)
                     .offset(y: r * SmallDial.pivotY)
                 hub(r)
@@ -79,8 +81,8 @@ struct SmallGauge: View {
                 stops: [
                     .init(color: Vintage.ink, location: 0),
                     .init(color: Vintage.ink, location: 0.5),
-                    .init(color: Vintage.ivory, location: 0.5),
-                    .init(color: Vintage.ivory, location: 1),
+                    .init(color: look.needle, location: 0.5),
+                    .init(color: look.needle, location: 1),
                 ],
                 startPoint: .leading, endPoint: .trailing
             ))
@@ -90,15 +92,8 @@ struct SmallGauge: View {
             .animation(.interpolatingSpring(stiffness: 70, damping: 14), value: needleAngle)
     }
 
-    /// Black boss over the needle's pivot.
     private func hub(_ r: CGFloat) -> some View {
-        Circle()
-            .fill(RadialGradient(
-                colors: [Color(white: 0.3), Color(white: 0.03)],
-                center: UnitPoint(x: 0.38, y: 0.32), startRadius: 0, endRadius: r * 0.09
-            ))
-            .frame(width: r * 0.17, height: r * 0.17)
-            .shadow(color: .black.opacity(0.6), radius: r * 0.02, x: r * 0.01, y: r * 0.02)
+        SmallHub(look: look, r: r, size: 0.17)
     }
 
     /// Faint reflection on the glass.
@@ -158,6 +153,7 @@ extension SmallGauge.Scale {
 /// Static part of a small gauge: bezel, face, red bands, ticks, numerals and printing.
 private struct SmallDial: View {
     let face: SmallGauge.Face
+    let look: DashLook
 
     /// Fractions of the gauge radius. The scale radii are measured from the pivot.
     static let faceRadius: CGFloat = 0.87
@@ -174,7 +170,7 @@ private struct SmallDial: View {
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
 
             InstrumentCase.drawBezel(&context, center: c, radius: r, faceRadius: Self.faceRadius)
-            InstrumentCase.drawFace(&context, center: c, radius: r, faceRadius: Self.faceRadius)
+            look.drawSmallFace(&context, center: c, radius: r, faceRadius: Self.faceRadius)
             let pivot = CGPoint(x: c.x, y: c.y + r * Self.pivotY)
             drawRedZones(&context, pivot, r)
             drawScale(&context, pivot, r)
@@ -192,7 +188,7 @@ private struct SmallDial: View {
                 startAngle: angle(zone.upperBound), endAngle: angle(zone.lowerBound),
                 clockwise: false
             )
-            context.stroke(band, with: .color(Vintage.ruby.opacity(0.9)), lineWidth: r * (Self.tickOuter - Self.minorTickInner))
+            context.stroke(band, with: .color(look.warning.opacity(0.9)), lineWidth: r * (Self.tickOuter - Self.minorTickInner))
         }
     }
 
@@ -208,15 +204,15 @@ private struct SmallDial: View {
             bar.rotate(by: angle(value))
             bar.fill(
                 Path(roundedRect: CGRect(x: r * inner, y: -width / 2, width: r * (Self.tickOuter - inner), height: width), cornerRadius: width * 0.2),
-                with: .color(Vintage.ivory.opacity(major ? 0.95 : 0.85))
+                with: .color(look.printing.opacity(major ? 0.95 : 0.85))
             )
         }
 
         for value in scale.numerals {
             let a = angle(value).radians
             let numeral = Text("\(Int(value))")
-                .font(Vintage.font(r * 0.21))
-                .foregroundStyle(Vintage.ivory)
+                .font(look.figureFont(r * 0.21))
+                .foregroundStyle(look.printing)
             context.draw(numeral, at: CGPoint(x: pivot.x + r * Self.numeralRadius * cos(a), y: pivot.y + r * Self.numeralRadius * sin(a)))
         }
     }
@@ -226,21 +222,21 @@ private struct SmallDial: View {
         context.draw(
             Text(Image(systemName: face.symbol))
                 .font(.system(size: r * 0.2, weight: .light))
-                .foregroundStyle(Vintage.ivory.opacity(0.9)),
+                .foregroundStyle(look.printing.opacity(0.9)),
             at: CGPoint(x: c.x, y: c.y - r * 0.65)
         )
         context.draw(
             Text(face.title)
-                .font(Vintage.font(r * 0.14))
+                .font(look.figureFont(r * 0.14))
                 .tracking(r * 0.02)
-                .foregroundStyle(Vintage.ivory),
+                .foregroundStyle(look.printing),
             at: CGPoint(x: c.x, y: c.y - r * (face.unit == nil ? 0.41 : 0.46))
         )
         if let unit = face.unit {
             context.draw(
                 Text(unit)
-                    .font(Vintage.font(r * 0.11))
-                    .foregroundStyle(Vintage.ivory.opacity(0.85)),
+                    .font(look.figureFont(r * 0.11))
+                    .foregroundStyle(look.printing.opacity(0.85)),
                 at: CGPoint(x: c.x, y: c.y - r * 0.32)
             )
         }
@@ -267,6 +263,17 @@ private struct SmallDial: View {
         SmallGauge.battery(volts: nil)
         SmallGauge.advance(degrees: nil)
     }
+    .padding()
+    .background(Color.black)
+}
+
+#Preview("German look") {
+    HStack(spacing: 12) {
+        SmallGauge.temperature(celsius: 68, unit: .celsius)
+        SmallGauge.battery(volts: 14.1)
+        SmallGauge.advance(degrees: nil)
+    }
+    .environment(\.dashLook, .german)
     .padding()
     .background(Color.black)
 }
