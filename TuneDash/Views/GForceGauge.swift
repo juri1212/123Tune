@@ -2,10 +2,12 @@ import SwiftUI
 import TuneDashCore
 
 /// The car's g-forces as a ball on a friction circle, like the g-meters of modern sports
-/// cars, drawn as a period instrument in the dashboard's look: rings at 0.5 and 1 g,
-/// cross hairs ticked every 0.1 g, and the strongest g-force each way printed at the end
-/// of its axis and marked on it with a red tell-tale. Speeding up is up, braking down,
-/// and a right-hand bend moves the ball right, as in the replay's friction circle.
+/// cars, drawn as a period instrument in the dashboard's look: rings every 0.25 g, cross
+/// hairs ticked every 0.05 g, and the strongest g-force each way printed at the end of
+/// its axis and marked on it with a red tell-tale. Three small windows show the g-forces
+/// in figures: the total, sideways (LAT) and along the car (LONG), with arrows for the
+/// direction. Speeding up is up, braking down, and a right-hand bend moves the ball right,
+/// as in the replay's friction circle.
 ///
 /// A lamp shows the state: green while live, blinking amber while the motion sensors
 /// learn which way the car's forward is (that takes a little driving), dark when off.
@@ -16,6 +18,12 @@ struct GForceGauge: View {
     var status: MotionTracker.Status
 
     @Environment(\.dashLook) private var look
+    /// The reading in the windows, changed at most `figureInterval` apart so the
+    /// hundredths can be read.
+    @State private var shown: GReading?
+    @State private var shownAt = Date.distantPast
+
+    static let figureInterval: TimeInterval = 0.2
 
     /// G at the outer ring, and as far as the ball goes.
     static let fullScale = 1.0
@@ -24,6 +32,37 @@ struct GForceGauge: View {
     static let plotRadius: CGFloat = 0.47
     static let ballSize: CGFloat = 0.13
     static let figureRadius: CGFloat = 0.735
+
+    /// The figure windows: centres as fractions of the radius, and their size.
+    enum Window: CaseIterable {
+        case total, lateral, longitudinal
+
+        var center: CGPoint {
+            switch self {
+            case .total: CGPoint(x: -0.45, y: -0.55)
+            case .lateral: CGPoint(x: -0.45, y: 0.55)
+            case .longitudinal: CGPoint(x: 0.45, y: 0.55)
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .total: "TOTAL"
+            case .lateral: "LAT"
+            case .longitudinal: "LONG"
+            }
+        }
+
+        static let width: CGFloat = 0.33
+        static let height: CGFloat = 0.12
+
+        func rect(_ c: CGPoint, _ r: CGFloat) -> CGRect {
+            CGRect(
+                x: c.x + r * (center.x - Self.width / 2), y: c.y + r * (center.y - Self.height / 2),
+                width: r * Self.width, height: r * Self.height
+            )
+        }
+    }
 
     static func faceRadius(_ look: DashLook) -> CGFloat {
         look == .german ? German.faceRadius : 0.87
@@ -51,6 +90,7 @@ struct GForceGauge: View {
             ZStack {
                 GForceDial(look: look, notice: notice)
                 PeakFigures(look: look, peaks: status == .off || status == .unavailable ? nil : peaks, faded: !isLive)
+                LiveFigures(look: look, reading: isLive ? shown : nil)
                 if !peaks.isEmpty { telltales(r) }
                 lamp(r)
                 if let reading, status == .live {
@@ -67,6 +107,12 @@ struct GForceGauge: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .aspectRatio(1, contentMode: .fit)
+        .onChange(of: status == .live ? reading : nil, initial: true) { _, new in
+            let now = Date.now
+            guard new == nil || shown == nil || now.timeIntervalSince(shownAt) >= Self.figureInterval else { return }
+            shown = new
+            shownAt = now
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("G-force")
         .accessibilityValue(accessibilityValue)
@@ -159,7 +205,7 @@ struct GForceGauge: View {
         case .learning: return "Learning which way is forward. Drive on for a while: speed up, brake and turn."
         case .live:
             guard let reading else { return "No reading" }
-            var parts: [String] = []
+            var parts = ["Total " + Self.figure(reading.magnitude) + " g"]
             let side = reading.lateral >= 0 ? "right" : "left"
             parts.append("Cornering " + Self.figure(abs(reading.lateral)) + " g " + side)
             let along = reading.longitudinal >= 0 ? "speeding up" : "braking"
@@ -205,11 +251,19 @@ private struct GForceDial: View {
     private func drawGrid(_ context: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat) {
         let ink = look.printing
         let plot = r * GForceGauge.plotRadius
-        // The 1 g ring solid, 0.5 g thinner.
+        // The 1 g ring solid, 0.5 g thinner, 0.25 and 0.75 g dotted.
         context.stroke(InstrumentCase.circle(c, plot), with: .color(ink), lineWidth: max(0.8, r * 0.018))
         context.stroke(InstrumentCase.circle(c, plot * 0.5), with: .color(ink.opacity(0.85)), lineWidth: max(0.6, r * 0.01))
+        for quarter in [0.25, 0.75] {
+            context.stroke(
+                InstrumentCase.circle(c, plot * quarter),
+                with: .color(ink.opacity(0.6)),
+                style: StrokeStyle(lineWidth: max(0.5, r * 0.008), lineCap: .round, dash: [0, r * 0.03])
+            )
+        }
 
-        // Cross hairs to the 1 g ring, ticked every 0.1 g, longer at 0.5.
+        // Cross hairs to the 1 g ring, ticked every 0.05 g: short, longer at each 0.1 g,
+        // longest at 0.5.
         var hairs = Path()
         hairs.move(to: CGPoint(x: c.x - plot, y: c.y))
         hairs.addLine(to: CGPoint(x: c.x + plot, y: c.y))
@@ -217,19 +271,23 @@ private struct GForceDial: View {
         hairs.addLine(to: CGPoint(x: c.x, y: c.y + plot))
         context.stroke(hairs, with: .color(ink.opacity(0.85)), lineWidth: max(0.6, r * 0.01))
 
-        var ticks = Path()
-        for step in 1...9 where step != 5 {
-            let d = plot * CGFloat(step) / 10
-            let half = r * 0.022
+        var fine = Path(), ticks = Path(), halves = Path()
+        for step in 1...19 {
+            let d = plot * CGFloat(step) / 20
+            let half: CGFloat = step == 10 ? r * 0.04 : step.isMultiple(of: 2) ? r * 0.024 : r * 0.013
+            var path = Path()
             for sign in [-1.0, 1.0] {
                 let s = CGFloat(sign)
-                ticks.move(to: CGPoint(x: c.x + s * d, y: c.y - half))
-                ticks.addLine(to: CGPoint(x: c.x + s * d, y: c.y + half))
-                ticks.move(to: CGPoint(x: c.x - half, y: c.y + s * d))
-                ticks.addLine(to: CGPoint(x: c.x + half, y: c.y + s * d))
+                path.move(to: CGPoint(x: c.x + s * d, y: c.y - half))
+                path.addLine(to: CGPoint(x: c.x + s * d, y: c.y + half))
+                path.move(to: CGPoint(x: c.x - half, y: c.y + s * d))
+                path.addLine(to: CGPoint(x: c.x + half, y: c.y + s * d))
             }
+            if step == 10 { halves.addPath(path) } else if step.isMultiple(of: 2) { ticks.addPath(path) } else { fine.addPath(path) }
         }
+        context.stroke(fine, with: .color(ink.opacity(0.7)), lineWidth: max(0.4, r * 0.007))
         context.stroke(ticks, with: .color(ink.opacity(0.9)), lineWidth: max(0.5, r * 0.01))
+        context.stroke(halves, with: .color(ink), lineWidth: max(0.6, r * 0.013))
 
         // A short tick on each axis just outside the 1 g ring, as on a scale.
         var outer = Path()
@@ -254,10 +312,28 @@ private struct GForceDial: View {
             )
         }
 
-        // The rings' values on the diagonal, bottom right, clear of the axes and the figures.
-        let diagonal = CGFloat(cos(Double.pi / 4))
-        print("½", size: 0.075, at: CGPoint(x: c.x + plot * 0.5 * diagonal + r * 0.045, y: c.y + plot * 0.5 * diagonal + r * 0.045), opacity: 0.85)
-        print("1 G", size: 0.075, at: CGPoint(x: c.x + plot * diagonal + r * 0.075, y: c.y + plot * diagonal + r * 0.06))
+        // The rings' values above the right-hand axis, as on a scale.
+        // The 1 g value sits just outside its ring, which would cross it.
+        for (value, text) in [(0.25, ".25"), (0.5, ".5"), (0.75, ".75")] {
+            print(text, size: 0.05, at: CGPoint(x: c.x + plot * CGFloat(value), y: c.y - r * 0.075), opacity: 0.9)
+        }
+        print("1G", size: 0.05, at: CGPoint(x: c.x + plot + r * 0.06, y: c.y - r * 0.075), opacity: 0.9)
+
+        // The figure windows, black recesses with a lip, labelled on the side away from
+        // the axis.
+        for window in GForceGauge.Window.allCases {
+            let rect = window.rect(c, r)
+            let recess = Path(roundedRect: rect, cornerRadius: r * 0.015)
+            context.fill(recess, with: .color(Color(white: 0.03)))
+            context.stroke(recess, with: .linearGradient(
+                Gradient(colors: [.black.opacity(0.6), .white.opacity(0.35)]),
+                startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)
+            ), lineWidth: max(0.5, r * 0.006))
+            let above = window.center.y < 0
+            print(window.label, size: 0.045, at: CGPoint(
+                x: rect.midX, y: above ? rect.minY - r * 0.04 : rect.maxY + r * 0.04
+            ), opacity: 0.8)
+        }
 
         // What the axes mean, between the ring and the figures.
         let label = 0.052
@@ -283,6 +359,59 @@ private struct GForceDial: View {
         for (index, line) in lines.enumerated() {
             context.draw(line, at: CGPoint(x: c.x, y: c.y + (CGFloat(index) - CGFloat(lines.count - 1) / 2) * pitch))
         }
+    }
+}
+
+/// The live g-forces in the figure windows: the total, then sideways and along the car with
+/// an arrow pointing the way the car is pushed. Dashes without a reading.
+private struct LiveFigures: View {
+    let look: DashLook
+    let reading: GReading?
+
+    var body: some View {
+        Canvas { context, size in
+            let r = min(size.width, size.height) / 2
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            let ink = look.needle
+            for window in GForceGauge.Window.allCases {
+                let rect = window.rect(c, r)
+                let value: Double?
+                var arrow: CGFloat?
+                switch window {
+                case .total:
+                    value = reading?.magnitude
+                case .lateral:
+                    value = reading.map { abs($0.lateral) }
+                    // Right is 0, left is 180°.
+                    if let reading, abs(reading.lateral) >= 0.02 { arrow = reading.lateral > 0 ? 0 : .pi }
+                case .longitudinal:
+                    value = reading.map { abs($0.longitudinal) }
+                    // Up for speeding up, down for braking.
+                    if let reading, abs(reading.longitudinal) >= 0.02 { arrow = reading.longitudinal > 0 ? -.pi / 2 : .pi / 2 }
+                }
+                let figureX = window == .total ? rect.midX : rect.minX + rect.width * 0.42
+                context.draw(
+                    Text(verbatim: value.map(GForceGauge.figure) ?? "—")
+                        .font(look.figureFont(r * 0.09))
+                        .monospacedDigit()
+                        .foregroundStyle(ink.opacity(value == nil ? 0.4 : 0.95)),
+                    at: CGPoint(x: figureX, y: rect.midY)
+                )
+                if let arrow {
+                    let tip = r * 0.032
+                    let at = CGPoint(x: rect.maxX - rect.width * 0.14, y: rect.midY)
+                    var triangle = Path()
+                    for corner in 0..<3 {
+                        let a = arrow + CGFloat(corner) * 2 * .pi / 3
+                        let point = CGPoint(x: at.x + tip * cos(a), y: at.y + tip * sin(a))
+                        if corner == 0 { triangle.move(to: point) } else { triangle.addLine(to: point) }
+                    }
+                    triangle.closeSubpath()
+                    context.fill(triangle, with: .color(look.printing))
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
