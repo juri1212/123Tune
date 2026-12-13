@@ -217,4 +217,30 @@ struct SimulatedDrive {
         #expect(tilted.allSatisfy { $0.reading == nil })
         #expect(back.last?.reading != nil)
     }
+    @Test func currentFollowsTheCarOnceItHasLearned() throws {
+        var meter = GForceMeter()
+        var drive = SimulatedDrive()
+        _ = drive.play(&meter, from: 0, to: 5)
+        #expect(meter.current == nil)
+        _ = drive.play(&meter, from: 5.02, to: 120)
+
+        // A steady right-hand bend while braking at 3 m/s².
+        let speed = SimulatedDrive.country(120).speed
+        drive.profile = { t in (speed: speed - 3 * (t - 120), yawRate: -0.3) }
+        _ = drive.play(&meter, from: 120.02, to: 122)
+        let current = try #require(meter.current)
+        let expected = drive.expected(at: 122)
+        #expect(abs(current.lateral - expected.lateral) < 0.04)
+        #expect(abs(current.longitudinal - expected.longitudinal) < 0.04)
+    }
+
+    @Test func currentIsNilWhileTheiPhoneIsTilted() {
+        var meter = GForceMeter()
+        var drive = SimulatedDrive()
+        _ = drive.play(&meter, to: 120)
+        #expect(meter.current != nil)
+        drive.mount = drive.mount.turned(40, about: 0)
+        _ = drive.play(&meter, from: 120.02, to: 121)
+        #expect(meter.current == nil)
+    }
 }

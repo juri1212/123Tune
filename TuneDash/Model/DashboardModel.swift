@@ -86,6 +86,15 @@ final class DashboardModel {
     private(set) var updateRate = 0
     /// The demo engine's road speed in m/s, nil outside demo mode.
     private(set) var demoSpeed: Double?
+    /// The car's g-forces for the G-force gauge, nil without a reading. In demo mode,
+    /// the simulated car's (see `DemoGForce`).
+    private(set) var gForce: GReading?
+    /// The strongest g-forces each way since the gauge's last reset.
+    private(set) var gForcePeaks = GForcePeaks()
+    /// True while the G-force gauge is on screen: the motion sensors run for it then.
+    var showsGForce = false {
+        didSet { if showsGForce != oldValue { updateMotion() } }
+    }
 
     let bluetooth = BluetoothCentral()
     let location = LocationTracker()
@@ -103,6 +112,12 @@ final class DashboardModel {
 
     /// True while the gauges show the simulated engine instead of a car.
     var isDemo: Bool { target == .demo }
+
+    /// What the G-force gauge can show.
+    var gForceStatus: MotionTracker.Status {
+        guard showsGForce else { return .off }
+        return isDemo ? (gForce != nil ? .live : .learning) : motion.status
+    }
 
     /// The unit that's saved to reconnect to, such as the car the demo
     /// disconnected. Nil if none was chosen.
@@ -123,6 +138,7 @@ final class DashboardModel {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var traffic = TrafficLog()
+    @ObservationIgnored private var demoGForce = DemoGForce()
 
     private static let savedTargetKey = "connection.target"
     /// No live frame for this long and the ignition counts as idle (engine
@@ -145,6 +161,7 @@ final class DashboardModel {
             }
         }
         location.onLocation = { [weak self] fix in self?.record(fix) }
+        motion.onLive = { [weak self] reading in self?.showGForce(reading) }
         location.resume()
         // A simulator target saved by a Debug build doesn't decode in Release, so it's nil there.
         let saved = Self.savedTarget
@@ -169,6 +186,7 @@ final class DashboardModel {
         if target != .demo { Self.savedTarget = target }
         clearReadings()
         status = .connecting
+        updateMotion()
         openLink()
     }
 
@@ -179,6 +197,7 @@ final class DashboardModel {
         Self.savedTarget = nil
         status = .disconnected
         clearReadings()
+        updateMotion()
     }
 
     /// Shows the simulated engine. The saved unit stays saved.
@@ -197,7 +216,32 @@ final class DashboardModel {
         clearReadings()
         if let saved = Self.savedTarget {
             connect(to: saved)
+        } else {
+            updateMotion()
         }
+    }
+
+    func resetGForcePeaks() {
+        gForcePeaks.reset()
+    }
+
+    /// The sensors run for the gauge only with the iPhone in the car, not in demo mode.
+    private func updateMotion() {
+        motion.setDisplay(showsGForce && !isDemo)
+        if !showsGForce || isDemo { gForce = nil }
+    }
+
+    private func showGForce(_ reading: GReading?) {
+        guard showsGForce, !isDemo else { return }
+        gForce = reading
+        if let reading { gForcePeaks.record(reading) }
+    }
+
+    private func showDemoGForce(speed: Double) {
+        let reading = demoGForce.update(speed: speed, at: ProcessInfo.processInfo.systemUptime)
+        guard showsGForce, isDemo else { return }
+        gForce = reading
+        gForcePeaks.record(reading)
     }
 
     func resetPeak() {
@@ -246,10 +290,12 @@ final class DashboardModel {
     private var demoLink: DemoLink? { link as? DemoLink }
 
     private func record(_ fix: CLLocation) {
+        // Every fix goes to the motion sensors, which learn from it for the gauge too.
+        let gForce = motion.reading(at: fix)
         guard recorder.isRecording else { return }
         // Stale readings would put an old rpm on a new position, and the demo
         // engine's on a real drive would pass for the car's.
-        recorder.add(fix, ignition: isStale || isDemo ? nil : live, gForce: motion.reading(at: fix))
+        recorder.add(fix, ignition: isStale || isDemo ? nil : live, gForce: gForce)
     }
 
     /// For the track's `src`: `iPhone GPS, 123\TUNE+ firmware 41-10-45`.
@@ -293,7 +339,10 @@ final class DashboardModel {
 
     private func makeDemoLink() -> DemoLink {
         let link = DemoLink()
-        link.onSpeed = { [weak self] speed in self?.demoSpeed = speed }
+        link.onSpeed = { [weak self] speed in
+            self?.demoSpeed = speed
+            self?.showDemoGForce(speed: speed)
+        }
         return link
     }
 
@@ -453,6 +502,10 @@ final class DashboardModel {
         lastFrameAt = nil
         resetIdleState()
         demoSpeed = nil
+        demoGForce = DemoGForce()
+        // Peaks from the demo or another car aren't this one's.
+        gForce = nil
+        gForcePeaks.reset()
     }
 
     /// Forgets the link's timing, so a new link starts over: keep-alives,

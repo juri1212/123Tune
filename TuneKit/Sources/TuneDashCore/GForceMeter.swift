@@ -179,6 +179,18 @@ public struct GForceMeter: Sendable {
         return b1 * cos(angle) + b2 * sin(angle)
     }
 
+    /// The car's g-forces at the latest motion update, low-pass filtered,
+    /// for a live display; nil until calibrated and while the iPhone is
+    /// tilted away from how it sits in its mount.
+    public var current: GReading? {
+        guard isCalibrated, let sample = samples.last, let referenceDown,
+              sample.down.angle(to: referenceDown) <= Self.mountChangeAngle,
+              let forward = forward(up: -sample.down)
+        else { return nil }
+        let right = forward.cross(-sample.down)
+        return GReading(lateral: sample.acceleration.dot(right), longitudinal: sample.acceleration.dot(forward))
+    }
+
     /// Adds a motion update.
     ///
     /// - Parameters:

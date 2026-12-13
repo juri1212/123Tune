@@ -10,7 +10,7 @@ import TuneDashCore
         #expect(elements(.standard) == [.revCounter, .rpmReadout, .temperature, .battery, .advance, .driveTile])
         #expect(DashLayout.standard.size(of: .revCounter) == .large)
         #expect(DashLayout.standard.size(of: .battery) == .small)
-        #expect(DashLayout.standard.hidden == [.speedometer])
+        #expect(DashLayout.standard.hidden == [.speedometer, .gForce])
     }
 
     @Test func keepsTheFirstOfEachAndAlwaysTheDriveTile() {
@@ -50,7 +50,7 @@ import TuneDashCore
         layout.remove(.revCounter)
         layout.remove(.driveTile)
         #expect(elements(layout) == [.rpmReadout, .temperature, .battery, .advance, .driveTile])
-        #expect(layout.hidden == [.revCounter, .speedometer])
+        #expect(layout.hidden == [.revCounter, .speedometer, .gForce])
     }
 
     @Test func addsGaugesAfterTheLastGauge() {
