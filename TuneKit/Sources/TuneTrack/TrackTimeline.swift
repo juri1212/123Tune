@@ -36,6 +36,8 @@ public struct TrackTimeline: Sendable {
         public var ignition: LiveData?
         /// The highest rpm from the start up to here.
         public var peakRPM: Double
+        /// The car's g-forces, nil where none were recorded and off the track.
+        public var gForce: GForce?
     }
 
     /// The points with a position. Empty for a drive recorded without a fix.
@@ -73,6 +75,8 @@ public struct TrackTimeline: Sendable {
     public var segmentCount: Int { segmentIndex.last.map { $0 + 1 } ?? 0 }
     /// True if at least one point or reading has the ignition's readings.
     public let hasIgnition: Bool
+    /// True if at least one point has the car's g-forces.
+    public let hasGForce: Bool
     /// False for a drive recorded entirely without a GPS fix.
     public var hasPosition: Bool { !points.isEmpty }
     /// Readings recorded without a fix.
@@ -153,6 +157,7 @@ public struct TrackTimeline: Sendable {
         self.entryElapsed = entryElapsed
         self.entryPeak = entryPeak
         self.hasIgnition = entries.contains { $0.ignition != nil }
+        self.hasGForce = points.contains { $0.gForce != nil }
         self.samplesWithoutFix = samples.count
 
         // Fill in speed and course from the neighbours in the same segment.
@@ -181,7 +186,21 @@ public struct TrackTimeline: Sendable {
         let (ignition, peak) = readings(at: t)
         sample.ignition = ignition
         sample.peakRPM = peak
+        sample.gForce = gForce(atElapsed: t)
         return sample
+    }
+
+    /// The car's g-forces `seconds` after the start, between the two points
+    /// around it. Nil before and after the track, in a gap between segments
+    /// and where none were recorded.
+    public func gForce(atElapsed seconds: TimeInterval) -> GForce? {
+        guard !points.isEmpty else { return nil }
+        let i = lastIndex(in: elapsed, atMost: seconds)
+        guard seconds >= elapsed[i] else { return nil }
+        if seconds == elapsed[i] { return points[i].gForce }
+        let j = i + 1
+        guard j < points.count, segmentIndex[j] == segmentIndex[i], elapsed[j] > elapsed[i] else { return nil }
+        return Self.mix(points[i].gForce, points[j].gForce, (seconds - elapsed[i]) / (elapsed[j] - elapsed[i]))
     }
 
     /// Seconds after the start when the track first reaches `meters` from its start.
@@ -371,6 +390,18 @@ public struct TrackTimeline: Sendable {
         if delta > 180 { delta -= 360 }
         if delta < -180 { delta += 360 }
         return (a + delta * f + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    /// G-forces mixed, peaks included. If only one point has them, the nearer
+    /// point decides.
+    private static func mix(_ a: GForce?, _ b: GForce?, _ f: Double) -> GForce? {
+        guard let a, let b else { return f < 0.5 ? a : b }
+        return GForce(
+            lateral: mix(a.lateral, b.lateral, f),
+            longitudinal: mix(a.longitudinal, b.longitudinal, f),
+            lateralPeak: mix(a.lateralPeak, b.lateralPeak, f),
+            longitudinalPeak: mix(a.longitudinalPeak, b.longitudinalPeak, f)
+        )
     }
 
     /// Readings mixed channel by channel. If only one point has readings, the

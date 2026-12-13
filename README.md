@@ -98,6 +98,8 @@ The steering wheel turns as the car turned, and leaves the two large instruments
 
 The slider at the bottom runs over the drive's time or its distance (*Time* / *Distance*); with *Distance*, stops take no room on the slider. Between two track points the position and the readings are interpolated. During a gap between track segments, the marker waits at the last point and the needles drop to their stops, since nothing was recorded. **Play** replays the drive at 1×, 10× or 60× and skips those gaps. The steering-wheel button brings back the driver's view; the map button shows the whole route from above, north up. Moving the map by hand leaves the driver's view too.
 
+Swiping the dash to the left brings up the data page: the readings at the playhead as plain numbers, a summary of the drive, and charts of speed, rpm and, for drives recorded with them, g-forces, each with the playhead on it. For those drives a friction circle shows the car's g-forces at the playhead (cornering across, speeding up and braking up and down) as a dot with a trail of the last 4 seconds, over faint dots for the whole drive; beside it, the cornering and along-the-car readings in g. The summary adds the strongest cornering, braking and acceleration (the peaks between track points), and like top speed and max rpm, tapping one moves the playhead there.
+
 The viewer reads other apps' GPX files too, if they're in the same folder: tracks with times, the speed from Garmin's extension or GPX 1.0 (otherwise worked out from the positions), and no ignition data.
 
 In the iOS Simulator, simulate a drive with a route, for example:
