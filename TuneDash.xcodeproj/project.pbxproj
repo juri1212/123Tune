@@ -8,15 +8,31 @@
 
 /* Begin PBXBuildFile section */
 		7A1E00000000000000000101 /* TuneProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000301 /* TuneProtocol */; };
+		7A1E00000000000000000102 /* TuneTrack in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000303 /* TuneTrack */; };
+		7A1E00000000000000000103 /* TuneEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000304 /* TuneEngine */; };
+		7A1E00000000000000000104 /* TuneDashCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1E00000000000000000305 /* TuneDashCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		7A1E00000000000000000201 /* TuneDash.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TuneDash.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		7A1E00000000000000000402 /* Exceptions for "TuneDash" folder in "TuneDash" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 7A1E00000000000000000701 /* TuneDash */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		7A1E00000000000000000401 /* TuneDash */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7A1E00000000000000000402 /* Exceptions for "TuneDash" folder in "TuneDash" target */,
+			);
 			path = TuneDash;
 			sourceTree = "<group>";
 		};
@@ -28,6 +44,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A1E00000000000000000101 /* TuneProtocol in Frameworks */,
+				7A1E00000000000000000102 /* TuneTrack in Frameworks */,
+				7A1E00000000000000000103 /* TuneEngine in Frameworks */,
+				7A1E00000000000000000104 /* TuneDashCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,6 +90,9 @@
 			name = TuneDash;
 			packageProductDependencies = (
 				7A1E00000000000000000301 /* TuneProtocol */,
+				7A1E00000000000000000303 /* TuneTrack */,
+				7A1E00000000000000000304 /* TuneEngine */,
+				7A1E00000000000000000305 /* TuneDashCore */,
 			);
 			productName = TuneDash;
 			productReference = 7A1E00000000000000000201 /* TuneDash.app */;
@@ -187,16 +209,19 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = TuneDash/TuneDash.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 7F9H6BW5K9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TuneDash/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = TuneDash;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TuneDash connects to your 123TUNE+ ignition over Bluetooth to show live engine data.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TuneDash uses your location while a route is active, to show the next turn on the dashboard.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TuneDash uses your location to show your speed and to record drives as GPX files, also while you switch to another app during a recording. Recordings stay on your devices: on this one, and in your iCloud Drive if it's on.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "TuneDash connects to the 123TUNE+ simulator running on your Mac.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -227,16 +252,19 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = TuneDash/TuneDash.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 7F9H6BW5K9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TuneDash/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = TuneDash;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TuneDash connects to your 123TUNE+ ignition over Bluetooth to show live engine data.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TuneDash uses your location while a route is active, to show the next turn on the dashboard.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TuneDash uses your location to show your speed and to record drives as GPX files, also while you switch to another app during a recording. Recordings stay on your devices: on this one, and in your iCloud Drive if it's on.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -294,6 +322,18 @@
 		7A1E00000000000000000301 /* TuneProtocol */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TuneProtocol;
+		};
+		7A1E00000000000000000303 /* TuneTrack */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TuneTrack;
+		};
+		7A1E00000000000000000304 /* TuneEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TuneEngine;
+		};
+		7A1E00000000000000000305 /* TuneDashCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TuneDashCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

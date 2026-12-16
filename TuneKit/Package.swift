@@ -15,13 +15,21 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "TuneProtocol", targets: ["TuneProtocol"]),
+        .library(name: "TuneTrack", targets: ["TuneTrack"]),
+        .library(name: "TuneEngine", targets: ["TuneEngine"]),
+        .library(name: "TuneDashCore", targets: ["TuneDashCore"]),
         .executable(name: "tune-sim", targets: ["TuneSim"]),
     ],
     targets: [
         .target(name: "TuneProtocol"),
+        .target(name: "TuneTrack", dependencies: ["TuneProtocol"]),
+        // The simulated engine and ignition: tune-sim streams it, the app's demo mode runs it.
+        .target(name: "TuneEngine", dependencies: ["TuneProtocol"]),
+        // The dashboard's logic that doesn't need UIKit, here so it can be unit tested.
+        .target(name: "TuneDashCore", dependencies: ["TuneTrack"]),
         .executableTarget(
             name: "TuneSim",
-            dependencies: ["TuneProtocol"],
+            dependencies: ["TuneProtocol", "TuneEngine"],
             exclude: ["Info.plist"],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
@@ -37,5 +45,8 @@ let package = Package(
             ]
         ),
         .testTarget(name: "TuneProtocolTests", dependencies: ["TuneProtocol"]),
+        .testTarget(name: "TuneTrackTests", dependencies: ["TuneTrack"]),
+        .testTarget(name: "TuneEngineTests", dependencies: ["TuneEngine", "TuneProtocol"]),
+        .testTarget(name: "TuneDashCoreTests", dependencies: ["TuneDashCore", "TuneTrack"]),
     ]
 )

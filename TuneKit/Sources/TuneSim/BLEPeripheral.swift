@@ -2,8 +2,9 @@ import CoreBluetooth
 import Foundation
 import TuneProtocol
 
-/// Advertises the Mac as a 123\TUNE+ with the same GATT layout as the real
-/// unit, so the iOS app on an iPhone can connect over Bluetooth.
+/// Advertises the Mac as a 123\TUNE+ with the same GATT layout as a real
+/// unit (BRSP or Nordic UART), so the iOS app on an iPhone can connect over
+/// Bluetooth.
 final class BLEPeripheral: NSObject {
     var onReceive: (([UInt8]) -> Void)?
     var onLog: ((String) -> Void)?
@@ -11,14 +12,17 @@ final class BLEPeripheral: NSObject {
     private(set) var subscriberCount = 0
     var isStreaming: Bool { subscriberCount > 0 }
 
+    let profile: SerialProfile
     private var manager: CBPeripheralManager!
     private var tx: CBMutableCharacteristic?
     private var mode: UInt8 = TuneBLE.dataMode
     private var backlog: [Data] = []
     private var splitter = CommandSplitter()
     private var servicesAdded = false
+    private var isPoweredOn = true
 
-    override init() {
+    init(profile: SerialProfile) {
+        self.profile = profile
         super.init()
         manager = CBPeripheralManager(delegate: self, queue: .main)
     }
@@ -40,30 +44,56 @@ final class BLEPeripheral: NSObject {
         }
     }
 
+    /// Stops advertising and removes the service, as a unit without power
+    /// disappears. macOS can't drop a connected central, but its subscriptions
+    /// end with the service.
+    func powerOff() {
+        isPoweredOn = false
+        manager.stopAdvertising()
+        manager.removeAllServices()
+        servicesAdded = false
+        tx = nil
+        subscriberCount = 0
+        backlog.removeAll()
+        splitter = CommandSplitter()
+    }
+
+    /// Adds the service and advertises again.
+    func powerOn() {
+        isPoweredOn = true
+        if manager.state == .poweredOn { buildServices() }
+    }
+
     private func buildServices() {
-        guard !servicesAdded else { return }
+        guard isPoweredOn, !servicesAdded else { return }
         servicesAdded = true
 
-        let info = CBMutableCharacteristic(
-            type: CBUUID(string: TuneBLE.infoCharacteristicUUID),
-            properties: [.read], value: Data(TuneBLE.infoValue), permissions: [.readable]
-        )
-        let modeCharacteristic = CBMutableCharacteristic(
-            type: CBUUID(string: TuneBLE.modeCharacteristicUUID),
-            properties: [.read, .write], value: nil, permissions: [.readable, .writeable]
-        )
+        var characteristics: [CBMutableCharacteristic] = []
+        if let uuid = profile.infoCharacteristicUUID {
+            characteristics.append(CBMutableCharacteristic(
+                type: CBUUID(string: uuid),
+                properties: [.read], value: Data(TuneBLE.infoValue), permissions: [.readable]
+            ))
+        }
+        if let uuid = profile.modeCharacteristicUUID {
+            characteristics.append(CBMutableCharacteristic(
+                type: CBUUID(string: uuid),
+                properties: [.read, .write], value: nil, permissions: [.readable, .writeable]
+            ))
+        }
         let rx = CBMutableCharacteristic(
-            type: CBUUID(string: TuneBLE.rxCharacteristicUUID),
+            type: CBUUID(string: profile.rxCharacteristicUUID),
             properties: [.write, .writeWithoutResponse], value: nil, permissions: [.writeable]
         )
         let tx = CBMutableCharacteristic(
-            type: CBUUID(string: TuneBLE.txCharacteristicUUID),
+            type: CBUUID(string: profile.txCharacteristicUUID),
             properties: [.notify], value: nil, permissions: [.readable]
         )
         self.tx = tx
+        characteristics += [rx, tx]
 
-        let service = CBMutableService(type: CBUUID(string: TuneBLE.serviceUUID), primary: true)
-        service.characteristics = [info, modeCharacteristic, rx, tx]
+        let service = CBMutableService(type: CBUUID(string: profile.serviceUUID), primary: true)
+        service.characteristics = characteristics
         // The real unit also has a Battery service (0x180F), but macOS reserves
         // that UUID for itself, so the simulator leaves it out.
         manager.add(service)
@@ -91,7 +121,9 @@ extension BLEPeripheral: CBPeripheralManagerDelegate {
             onLog?("BLE: couldn't add service \(service.uuid): \(error.localizedDescription)")
             return
         }
-        guard service.uuid == CBUUID(string: TuneBLE.serviceUUID) else { return }
+        guard service.uuid == CBUUID(string: profile.serviceUUID) else { return }
+        // macOS can't advertise manufacturer data, so the app finds the
+        // simulator by its name, not by module type.
         peripheral.startAdvertising([
             CBAdvertisementDataLocalNameKey: TuneBLE.advertisedName,
             CBAdvertisementDataServiceUUIDsKey: [service.uuid],
@@ -102,7 +134,7 @@ extension BLEPeripheral: CBPeripheralManagerDelegate {
         if let error {
             onLog?("BLE: advertising failed: \(error.localizedDescription)")
         } else {
-            onLog?("BLE: advertising as \(TuneBLE.advertisedName)")
+            onLog?("BLE: advertising as \(TuneBLE.advertisedName) with the \(profile.name) service")
         }
     }
 
@@ -123,7 +155,7 @@ extension BLEPeripheral: CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
-        guard request.characteristic.uuid == CBUUID(string: TuneBLE.modeCharacteristicUUID) else {
+        guard let modeUUID = profile.modeCharacteristicUUID, request.characteristic.uuid == CBUUID(string: modeUUID) else {
             peripheral.respond(to: request, withResult: .readNotPermitted)
             return
         }
@@ -138,16 +170,14 @@ extension BLEPeripheral: CBPeripheralManagerDelegate {
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
         for request in requests {
             let bytes = [UInt8](request.value ?? Data())
-            switch request.characteristic.uuid {
-            case CBUUID(string: TuneBLE.modeCharacteristicUUID):
+            let uuid = request.characteristic.uuid
+            if let modeUUID = profile.modeCharacteristicUUID, uuid == CBUUID(string: modeUUID) {
                 if let first = bytes.first { mode = first }
                 onLog?("BLE: mode set to \(mode)")
-            case CBUUID(string: TuneBLE.rxCharacteristicUUID):
+            } else if uuid == CBUUID(string: profile.rxCharacteristicUUID) {
                 for command in splitter.feed(bytes) {
                     onReceive?(command)
                 }
-            default:
-                break
             }
         }
         if let first = requests.first {

@@ -53,6 +53,50 @@ public struct LiveFrame: Hashable, Sendable {
     public static func checksum(_ id: UInt8, _ hi: UInt8, _ lo: UInt8) -> UInt8 {
         id &+ 0x10 &+ (hi &- 0x30) &+ (lo &- 0x30)
     }
+
+    /// The checksum the official app (8.2.5) checks: `((id + hi + lo) & 0x3F) + '0'`.
+    ///
+    /// It equals ``checksum(_:_:_:)`` whenever `id + hi + lo` lies between
+    /// 0x80 and 0xBF, which covers every value of channels `0` to `3`. They
+    /// differ only for values no ignition should send: `4` 0xFF, `5` 0xEF and
+    /// up (27.6 A), `A` 0x9F, 0xF9 and values written with two letters (35 V
+    /// and up), and 42 `B` values that all contain a letter (the official app
+    /// reads `B` as a decimal rev limit, ×100 rpm). See issue #33.
+    public static func officialChecksum(_ id: UInt8, _ hi: UInt8, _ lo: UInt8) -> UInt8 {
+        UInt8((Int(id) + Int(hi) + Int(lo)) & 0x3F) + 0x30
+    }
+}
+
+/// Five bytes shaped like a live frame that the decoder couldn't use: a hex
+/// digit as the channel, two hex digits, a checksum byte and a space or `\r`,
+/// but on an unknown channel or with a checksum that doesn't match.
+///
+/// The debug log reports these with both checksum formulas, so a log from a
+/// real unit shows which one it uses.
+public struct RejectedFrame: Hashable, Sendable {
+    public let bytes: [UInt8]
+
+    init?(bytes: some Collection<UInt8>) {
+        guard bytes.count == LiveFrame.length else { return nil }
+        let b = Array(bytes)
+        guard [b[0], b[1], b[2]].allSatisfy({ Hex.value(of: $0) != nil }),
+              b[4] == 0x20 || b[4] == 0x0D,
+              LiveFrame(bytes: b) == nil
+        else { return nil }
+        self.bytes = b
+    }
+
+    /// The channel character, such as `B`.
+    public var channel: Character { Character(Unicode.Scalar(bytes[0])) }
+    /// False for channels TuneDash doesn't know, such as `C`. For a known
+    /// channel the checksum is what failed.
+    public var isKnownChannel: Bool { LiveChannel(rawValue: bytes[0]) != nil }
+    public var value: UInt8 { (Hex.value(of: bytes[1]) ?? 0) << 4 | (Hex.value(of: bytes[2]) ?? 0) }
+    public var checksum: UInt8 { bytes[3] }
+    /// What ``LiveFrame/checksum(_:_:_:)`` expects.
+    public var expectedChecksum: UInt8 { LiveFrame.checksum(bytes[0], bytes[1], bytes[2]) }
+    /// What ``LiveFrame/officialChecksum(_:_:_:)`` expects.
+    public var officialChecksum: UInt8 { LiveFrame.officialChecksum(bytes[0], bytes[1], bytes[2]) }
 }
 
 enum Hex {
