@@ -1,13 +1,17 @@
 import MapKit
 import SwiftUI
+import TuneDashCore
 
-/// Pick a destination, or manage the active route.
+/// Pick a destination, or manage the active route. The dashboard opens it with the
+/// arrow button, or a tap on the next turn.
 struct NavigationSheet: View {
-    @Environment(NavigationModel.self) private var navigation
+    @Environment(DashboardModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var search = PlaceSearch()
     @State private var query = ""
+
+    private var navigation: NavigationModel { model.navigation }
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -18,7 +22,7 @@ struct NavigationSheet: View {
             List {
                 if trimmedQuery.isEmpty {
                     if navigation.isActive { routeSections }
-                    if navigation.authorization == .denied || navigation.authorization == .restricted {
+                    if navigation.access == .denied || navigation.access == .approximate {
                         permissionSection
                     }
                 } else {
@@ -65,7 +69,7 @@ struct NavigationSheet: View {
             ContentUnavailableView {
                 Label("Where to?", systemImage: "arrow.triangle.turn.up.right.diamond")
             } description: {
-                Text("Search for a destination, and the next turn shows above the rev counter. Routes come from Apple Maps. Set the destination before you drive.")
+                Text("Search for a destination, and the next turn shows at the top of the dashboard. Routes come from Apple Maps. Set the destination before you drive.")
             }
         } else if !trimmedQuery.isEmpty, search.results.isEmpty, search.answeredQuery == trimmedQuery {
             ContentUnavailableView.search(text: trimmedQuery)
@@ -109,12 +113,22 @@ struct NavigationSheet: View {
         }
     }
 
+    /// As in Settings: what's off, and the way to turn it on.
     private var permissionSection: some View {
         Section {
-            Label("TuneDash needs your location to follow a route.", systemImage: "location.slash")
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            HStack {
+                Label(
+                    navigation.access == .denied ? "Location access is off" : "Precise location is off",
+                    systemImage: "location.slash"
+                )
+                Spacer()
+                Button("Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(.borderless)
             }
+        } footer: {
+            Text("TuneDash needs your precise location to follow a route.")
         }
     }
 

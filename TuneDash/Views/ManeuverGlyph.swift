@@ -1,4 +1,5 @@
 import SwiftUI
+import TuneDashCore
 
 /// The turn arrow for a maneuver, drawn at the angle the road actually turns,
 /// in the current foreground style.

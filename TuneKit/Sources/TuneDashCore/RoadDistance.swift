@@ -3,8 +3,8 @@ import Foundation
 
 /// Distances the way a navigation display rounds them: "80 m", "350 m",
 /// "1.2 km", "12 km", or feet, yards and miles where the locale drives in miles.
-enum RoadDistance {
-    static func format(_ meters: CLLocationDistance, locale: Locale = .autoupdatingCurrent) -> String {
+public enum RoadDistance {
+    public static func format(_ meters: CLLocationDistance, locale: Locale = .autoupdatingCurrent) -> String {
         let meters = max(meters, 0)
         switch locale.measurementSystem {
         case .us: return imperial(meters, small: .feet, locale: locale)

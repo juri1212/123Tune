@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import MapKit
 
@@ -6,13 +7,18 @@ import MapKit
 /// 1648 m means drive 1648 m, then turn left. MapKit's first step is usually
 /// empty and has no length; its last one ends at the destination ("The
 /// destination is on your right").
-struct RouteStep {
-    let instructions: String
-    let points: [MKMapPoint]
+public struct RouteStep: Sendable {
+    public let instructions: String
+    public let points: [MKMapPoint]
+
+    public init(instructions: String, points: [MKMapPoint]) {
+        self.instructions = instructions
+        self.points = points
+    }
 }
 
 extension RouteStep {
-    init(_ step: MKRoute.Step) {
+    public init(_ step: MKRoute.Step) {
         let polyline = step.polyline
         self.init(
             instructions: step.instructions,
@@ -23,7 +29,7 @@ extension RouteStep {
 
 /// What the driver does at a maneuver, for the turn arrow. MapKit gives only
 /// the instruction text, so the direction comes from the road geometry.
-enum Maneuver: Equatable {
+public enum Maneuver: Equatable, Sendable {
     /// Degrees from straight on: negative is left, positive right. Nil when
     /// the route starts or ends right at the maneuver, so there's no road to
     /// measure.
@@ -35,31 +41,34 @@ enum Maneuver: Equatable {
 
 /// Follows a position along a route: which step it's on, how far it is to the
 /// next maneuver, and how far it is from the route line.
-struct RouteTracker {
-    struct Position: Equatable {
+public struct RouteTracker: Sendable {
+    public struct Position: Equatable, Sendable {
         /// The step being driven. Its instruction is the next maneuver, at its end.
-        var step: Int
+        public var step: Int
         /// Meters along the route from its start.
-        var traveled: CLLocationDistance
+        public var traveled: CLLocationDistance
         /// Meters to the end of `step`.
-        var toStepEnd: CLLocationDistance
+        public var toStepEnd: CLLocationDistance
         /// Meters to the end of the route.
-        var remaining: CLLocationDistance
+        public var remaining: CLLocationDistance
         /// Meters between the position and the route line.
-        var offset: CLLocationDistance
+        public var offset: CLLocationDistance
     }
 
     /// The instruction to show next.
-    struct Upcoming: Equatable {
-        var step: Int
-        var maneuver: Maneuver
-        var instructions: String
-        var distance: CLLocationDistance
+    public struct Upcoming: Equatable, Sendable {
+        public var step: Int
+        public var maneuver: Maneuver
+        public var instructions: String
+        /// Meters to the maneuver.
+        public var distance: CLLocationDistance
     }
 
-    let steps: [RouteStep]
-    let maneuvers: [Maneuver]
-    let length: CLLocationDistance
+    public let steps: [RouteStep]
+    /// The maneuver at the end of each step.
+    public let maneuvers: [Maneuver]
+    /// Meters from start to end.
+    public let length: CLLocationDistance
 
     private let segments: [Segment]
     private let stepStarts: [CLLocationDistance]
@@ -69,10 +78,10 @@ struct RouteTracker {
     /// How far back and ahead of the last position to look for the next one.
     /// The window keeps a road that the route uses twice, or passes again
     /// later, from pulling the position forward or back.
-    static let lookBehind: CLLocationDistance = 150
-    static let lookAhead: CLLocationDistance = 2_000
+    public static let lookBehind: CLLocationDistance = 150
+    public static let lookAhead: CLLocationDistance = 2_000
 
-    init(steps: [RouteStep]) {
+    public init(steps: [RouteStep]) {
         self.steps = steps
         var segments: [Segment] = []
         var starts: [CLLocationDistance] = []
@@ -94,14 +103,14 @@ struct RouteTracker {
         self.maneuvers = steps.indices.map { Self.maneuver(at: $0, steps: steps, segments: segments, starts: starts, ends: ends) }
     }
 
-    init(route: MKRoute) {
+    public init(route: MKRoute) {
         self.init(steps: route.steps.map(RouteStep.init))
     }
 
     /// Finds `point` on the route near the last position. The tracker moves
     /// there only if the point is within `tolerance` meters of the line, so a
     /// detour doesn't drag it along the route.
-    mutating func locate(_ point: MKMapPoint, tolerance: CLLocationDistance) -> Position? {
+    public mutating func locate(_ point: MKMapPoint, tolerance: CLLocationDistance) -> Position? {
         let from = traveled - Self.lookBehind
         let to = traveled + Self.lookAhead
         var candidates: [(segment: Int, along: CLLocationDistance, offset: CLLocationDistance)] = []
@@ -128,7 +137,7 @@ struct RouteTracker {
     }
 
     /// The next instruction for `position`: the maneuver at the end of its step.
-    func upcoming(after position: Position) -> Upcoming {
+    public func upcoming(after position: Position) -> Upcoming {
         Upcoming(
             step: position.step,
             maneuver: maneuvers[position.step],
@@ -200,7 +209,7 @@ struct RouteTracker {
         atan2(b.x - a.x, a.y - b.y) * 180 / .pi
     }
 
-    private struct Segment {
+    private struct Segment: Sendable {
         let a: MKMapPoint
         let b: MKMapPoint
         let step: Int

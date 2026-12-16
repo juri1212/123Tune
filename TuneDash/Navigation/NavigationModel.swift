@@ -2,18 +2,20 @@ import CoreLocation
 import Foundation
 import MapKit
 import Observation
+import TuneDashCore
 
 /// Shows the next turn on the dashboard, with routes from Apple Maps.
 ///
 /// iOS doesn't let one app read another app's navigation, so TuneDash asks
 /// MapKit for its own route and follows it with the GPS: it shows the next
 /// instruction and the distance to it, and asks for a new route when the car
-/// leaves the planned one. Location runs only while a route is active, plus
-/// one fix when the search opens, to rank places nearby first.
+/// leaves the planned one. The fixes are the dashboard's own (`LocationTracker`,
+/// fed in by `DashboardModel`), so like the speed readout it pauses while
+/// TuneDash is in the background, unless a drive is recording.
 ///
 /// Neither the destination nor the location goes into the debug log.
 @Observable
-final class NavigationModel: NSObject {
+final class NavigationModel {
     enum Phase: Equatable {
         case idle
         /// Waiting for location access or a GPS fix.
@@ -40,9 +42,8 @@ final class NavigationModel: NSObject {
     private(set) var destinationName: String?
     private(set) var destination: MKMapItem?
     private(set) var guidance: Guidance?
-    private(set) var authorization: CLAuthorizationStatus
-    /// The latest usable fix.
-    private(set) var location: CLLocation?
+    /// The latest usable fix, also to rank places nearby first in the search.
+    @ObservationIgnored private(set) var location: CLLocation?
 
     var isActive: Bool { phase != .idle }
 
@@ -53,6 +54,9 @@ final class NavigationModel: NSObject {
         case .idle, .arrived, .failed: false
         }
     }
+
+    /// Whether TuneDash may use the location, for the search sheet.
+    var access: LocationTracker.Access { gps.access }
 
     /// A fix less accurate than this doesn't move the position on the route.
     static let usableAccuracy: CLLocationAccuracy = 100
@@ -72,10 +76,7 @@ final class NavigationModel: NSObject {
     /// if the car did move, the first fixes off the route ask for a new one.
     static let routeFixAge: TimeInterval = 120
 
-    @ObservationIgnored private let manager = CLLocationManager()
-    @ObservationIgnored private var isUpdating = false
-    /// The search asked for a fix and location access wasn't decided yet.
-    @ObservationIgnored private var wantsSearchFix = false
+    @ObservationIgnored private let gps: LocationTracker
     @ObservationIgnored private var route: MKRoute?
     @ObservationIgnored private var tracker: RouteTracker?
     @ObservationIgnored private var lookup: Task<Void, Never>?
@@ -85,27 +86,14 @@ final class NavigationModel: NSObject {
     /// Bumped by every request and by `stop()`, so a late answer is dropped.
     @ObservationIgnored private var generation = 0
 
-    override init() {
-        authorization = manager.authorizationStatus
-        super.init()
-        manager.delegate = self
-        manager.activityType = .automotiveNavigation
-        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-        manager.pausesLocationUpdatesAutomatically = false
+    init(location: LocationTracker) {
+        gps = location
     }
 
-    /// Asks for location access if needed, then gets one fix so the search
-    /// can rank places nearby first.
+    /// Asks for location access the first time, so the search can rank places
+    /// nearby first and a route can start from where the car is.
     func prepareSearch() {
-        switch manager.authorizationStatus {
-        case .notDetermined:
-            wantsSearchFix = true
-            manager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
-            if !isUpdating { manager.requestLocation() }
-        default:
-            break
-        }
+        gps.requestAccess()
     }
 
     /// Looks up the place, then routes to it from where the car is.
@@ -113,8 +101,20 @@ final class NavigationModel: NSObject {
         stop(logging: false)
         log("Route requested")
         destinationName = completion.title
-        phase = .routing
-        startUpdates()
+        switch gps.access {
+        case .denied:
+            fail(Self.deniedMessage)
+            return
+        case .approximate:
+            log("Location is approximate only")
+            fail(Self.approximateMessage)
+            return
+        case .notDetermined:
+            phase = .locating
+            gps.requestAccess()
+        case .allowed:
+            phase = .routing
+        }
         let generation = generation
         lookup = Task {
             do {
@@ -136,6 +136,37 @@ final class NavigationModel: NSObject {
 
     func stop() {
         stop(logging: true)
+    }
+
+    // MARK: Location
+
+    /// Takes a GPS fix: routes from it while waiting for one, else moves along the route.
+    func locationUpdated(_ fix: CLLocation) {
+        guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= Self.usableAccuracy else { return }
+        location = fix
+        switch phase {
+        case .locating, .routing:
+            requestRoute()
+        case .guiding, .rerouting:
+            update(with: fix)
+        case .idle, .arrived, .failed:
+            break
+        }
+    }
+
+    /// Gives up a route when location access is taken away. Once it's allowed,
+    /// the fixes that follow start the route.
+    func accessChanged(to access: LocationTracker.Access) {
+        guard isUnderway else { return }
+        switch access {
+        case .denied:
+            fail(Self.deniedMessage)
+        case .approximate:
+            log("Location is approximate only")
+            fail(Self.approximateMessage)
+        case .notDetermined, .allowed:
+            break
+        }
     }
 
     // MARK: Routing
@@ -253,7 +284,7 @@ final class NavigationModel: NSObject {
         guidance = nil
     }
 
-    /// Cancels requests and stops the GPS, but keeps what's on screen.
+    /// Cancels requests and forgets the route, but keeps what's on screen.
     private func endRouting() {
         generation += 1
         lookup?.cancel()
@@ -264,30 +295,9 @@ final class NavigationModel: NSObject {
         tracker = nil
         offRouteCount = 0
         lastRouteRequest = nil
-        stopUpdates()
     }
 
-    // MARK: Location
-
-    private func startUpdates() {
-        switch manager.authorizationStatus {
-        case .notDetermined:
-            phase = .locating
-            manager.requestWhenInUseAuthorization()
-        case .denied, .restricted:
-            fail(Self.deniedMessage)
-        default:
-            guard !isUpdating else { return }
-            isUpdating = true
-            manager.startUpdatingLocation()
-        }
-    }
-
-    private func stopUpdates() {
-        guard isUpdating else { return }
-        isUpdating = false
-        manager.stopUpdatingLocation()
-    }
+    // MARK: Helpers
 
     private static let deniedMessage = "Allow location access for TuneDash in Settings."
     private static let approximateMessage = "Turn on Precise Location for TuneDash in Settings."
@@ -329,76 +339,13 @@ final class NavigationModel: NSObject {
     }
 }
 
-extension NavigationModel: CLLocationManagerDelegate {
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
-        guard status != authorization else { return }
-        authorization = status
-        log("Location access: \(status.logName)")
-        let waiting = phase == .locating || phase == .routing
-        switch status {
-        case .authorizedWhenInUse, .authorizedAlways:
-            if waiting {
-                startUpdates()
-            } else if wantsSearchFix, !isUpdating {
-                manager.requestLocation()
-            }
-        case .denied, .restricted:
-            if waiting { fail(Self.deniedMessage) }
-        default:
-            break
-        }
-        wantsSearchFix = false
-    }
-
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last, latest.horizontalAccuracy >= 0 else { return }
-        if isUpdating, manager.accuracyAuthorization == .reducedAccuracy {
-            log("Location is approximate only")
-            fail(Self.approximateMessage)
-            return
-        }
-        guard latest.horizontalAccuracy <= Self.usableAccuracy else { return }
-        location = latest
-        switch phase {
-        case .locating, .routing:
-            requestRoute()
-        case .guiding, .rerouting:
-            update(with: latest)
-        default:
-            break
-        }
-    }
-
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
-        // `locationUnknown` is temporary; the GPS keeps trying.
-        if (error as? CLError)?.code == .locationUnknown { return }
-        log("Location error: \(error.localizedDescription)")
-    }
-}
-
-private extension CLAuthorizationStatus {
-    var logName: String {
-        switch self {
-        case .notDetermined: "not asked yet"
-        case .restricted: "restricted"
-        case .denied: "denied"
-        case .authorizedAlways: "always"
-        case .authorizedWhenInUse: "while using the app"
-        @unknown default: "unknown (\(rawValue))"
-        }
-    }
-}
-
 #if DEBUG
 extension NavigationModel {
-    /// A model in a given state, for previews.
-    static func preview(_ phase: Phase, guidance: Guidance? = nil, destinationName: String = "Mercedes-Benz Museum") -> NavigationModel {
-        let model = NavigationModel()
-        model.phase = phase
-        model.guidance = guidance
-        model.destinationName = destinationName
-        return model
+    /// Puts the model in a state, for previews.
+    func showForPreview(_ phase: Phase, guidance: Guidance? = nil, destinationName: String = "Mercedes-Benz Museum") {
+        self.phase = phase
+        self.guidance = guidance
+        self.destinationName = destinationName
     }
 }
 

@@ -2,8 +2,8 @@ import SwiftUI
 import TuneDashCore
 import TuneProtocol
 
-/// The live dashboard: the status and buttons on top, then the elements of the user's
-/// `DashLayout` in rows (see `DashGrid`).
+/// The live dashboard: the status and buttons on top, the next turn under them while a
+/// route is active, then the elements of the user's `DashLayout` in rows (see `DashGrid`).
 ///
 /// Touching and holding a gauge, or *Arrange dashboard* in Settings, starts arranging, as
 /// on the Home Screen: the elements rock, can be dragged to another place, resized with
@@ -28,6 +28,7 @@ struct DashboardView: View {
     /// Arranging asked for from Settings, started once the sheet is closed.
     @State private var arrangeAfterSettings = false
     @State private var showingRecordings = false
+    @State private var showingNavigation = false
     @State private var showingLocationOff = false
     @State private var finishedRecording: DriveRecorder.Summary?
     @State private var isArranging = false
@@ -76,10 +77,12 @@ struct DashboardView: View {
         return slots
     }
 
+    private var navigation: NavigationModel { model.navigation }
+
     var body: some View {
-        DashGrid(spacing: 16) {
+        DashGrid(spacing: Self.spacing) {
             Group {
-                if isArranging { arrangeBar } else { header }
+                if isArranging { arrangeBar } else { top }
             }
             .dashGridSlot(.header)
 
@@ -108,6 +111,7 @@ struct DashboardView: View {
             }
         }
         .coordinateSpace(Self.space)
+        .animation(.snappy, value: navigation.isActive)
         .overlay { lifted }
         .overlay(alignment: .bottom) { arrangeHint }
         .task(id: showingArrangeHint) {
@@ -142,6 +146,9 @@ struct DashboardView: View {
                 settingsAfterConnection = true
                 showingConnection = false
             }
+        }
+        .sheet(isPresented: $showingNavigation) {
+            NavigationSheet()
         }
         .sheet(isPresented: $showingRecordings) {
             NavigationStack {
@@ -333,6 +340,26 @@ struct DashboardView: View {
 
     // MARK: - Header
 
+    private static let spacing: CGFloat = 16
+
+    /// The header, and the next turn under it while a route is active. Both go in the
+    /// grid's header slot: across the top upright, over the right-hand column on its side.
+    private var top: some View {
+        VStack(spacing: Self.spacing) {
+            header
+            if navigation.isActive {
+                NextTurnBanner(
+                    phase: navigation.phase,
+                    guidance: navigation.guidance,
+                    destinationName: navigation.destinationName,
+                    onOpen: { showingNavigation = true },
+                    onClose: { navigation.stop() }
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 12) {
             Button {
@@ -366,6 +393,17 @@ struct DashboardView: View {
             }
             .accessibilityLabel("Recordings")
             .accessibilityHint("Your past drives")
+            Button {
+                showingNavigation = true
+            } label: {
+                Image(systemName: "arrow.triangle.turn.up.right.diamond")
+                    .font(.title3)
+                    .foregroundStyle(Vintage.ivory)
+                    .frame(width: 44, height: 44)
+                    .trimPlate(Circle())
+            }
+            .accessibilityLabel("Navigation")
+            .accessibilityHint("Shows the next turn of a route on the dashboard")
             Button {
                 showingSettings = true
             } label: {
@@ -551,3 +589,13 @@ private extension View {
         .environment(DashboardModel())
         .preferredColorScheme(.dark)
 }
+
+#if DEBUG
+#Preview("Navigating") {
+    let model = DashboardModel()
+    let _ = model.navigation.showForPreview(.guiding, guidance: .sample)
+    DashboardView()
+        .environment(model)
+        .preferredColorScheme(.dark)
+}
+#endif

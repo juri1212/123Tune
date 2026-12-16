@@ -59,7 +59,8 @@ enum LinkStatus: Equatable {
 }
 
 /// Owns the active link, decodes the stream and holds what the dashboard shows.
-/// Also feeds GPS fixes and the live readings to the drive recorder.
+/// Also feeds GPS fixes and the live readings to the drive recorder, and GPS
+/// fixes to navigation.
 ///
 /// The dashboard only reads data. Like the official app it sends `$`
 /// keep-alives, `\r` and the `v@` version request, never tuning or curve
@@ -97,9 +98,11 @@ final class DashboardModel {
     }
 
     let bluetooth = BluetoothCentral()
-    let location = LocationTracker()
+    let location: LocationTracker
     let motion = MotionTracker()
     let recorder = DriveRecorder()
+    /// The route to the next turn, which follows the same GPS fixes.
+    let navigation: NavigationModel
 
     var peakRPM: Double { peak.rpm }
     /// True while a peak is shown but no live rpm arrives: engine or ignition
@@ -107,8 +110,8 @@ final class DashboardModel {
     /// can't pass for a reading; after `PeakHold.defaultExpiry` it's cleared.
     var isPeakHeld: Bool { peak.hasPeak && (isStale || status != .connected) }
 
-    /// While connected or recording, the screen stays on.
-    var keepsScreenOn: Bool { status == .connected || recorder.isRecording }
+    /// While connected, recording or on the way somewhere, the screen stays on.
+    var keepsScreenOn: Bool { status == .connected || recorder.isRecording || navigation.isUnderway }
 
     /// True while the gauges show the simulated engine instead of a car.
     var isDemo: Bool { target == .demo }
@@ -150,6 +153,12 @@ final class DashboardModel {
     /// How long a `v@` reply keeps battery and temperature on the gauges.
     private static let reportLifetime: TimeInterval = 12
 
+    init() {
+        let location = LocationTracker()
+        self.location = location
+        navigation = NavigationModel(location: location)
+    }
+
     /// Starts the heartbeat and reconnects to the last device. Debug builds in
     /// the iOS Simulator go straight to tune-sim on localhost.
     func start() {
@@ -160,7 +169,11 @@ final class DashboardModel {
                 self?.tick()
             }
         }
-        location.onLocation = { [weak self] fix in self?.record(fix) }
+        location.onLocation = { [weak self] fix in
+            self?.record(fix)
+            self?.navigation.locationUpdated(fix)
+        }
+        location.onAccessChange = { [weak self] access in self?.navigation.accessChanged(to: access) }
         motion.onLive = { [weak self] reading in self?.showGForce(reading) }
         location.resume()
         // A simulator target saved by a Debug build doesn't decode in Release, so it's nil there.
