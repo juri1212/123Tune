@@ -1,11 +1,11 @@
 # 123Tune: TuneDash
 
-An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car. The dashboard can be arranged (gauges moved, resized, added or taken away) and drawn in a British or a German period look. It also shows the GPS speed and records drives as GPX files, with the ignition's readings in every track point, and plays them back from the driver's seat of a period roadster: the map through the windscreen, an Austin-Healey style dash, and a wood-rimmed wheel that turns as the car did.
+An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulator that sends the same data, so you can develop without the car. The dashboard can be arranged (gauges moved, resized, added or taken away) and drawn in a British or a German period look. It also shows the GPS speed and records drives as GPX files, with the ignition's readings in every track point, and plays them back from the driver's seat of a period roadster: the map through the windscreen, an Austin-Healey style dash, and a wood-rimmed wheel that turns as the car did. Before a drive, it can also take a destination and show the next turn of an Apple Maps route at the top of the dashboard.
 
 ```
 123Tune/
 ├── TuneDash.xcodeproj         iOS app project (open this)
-├── TuneDash/                  SwiftUI app: rev counter, live readouts, GPS speed, drive recording and playback
+├── TuneDash/                  SwiftUI app: rev counter, live readouts, GPS speed, next turn, drive recording and playback
 ├── TuneKit/                   Swift package
 │   ├── Sources/TuneProtocol   frame decoder/encoder, BLE UUIDs (shared by app and simulator)
 │   ├── Sources/TuneTrack      GPX writer and reader for drive recordings, playback timeline
@@ -118,6 +118,21 @@ In the iOS Simulator, simulate a drive with a route, for example:
 xcrun simctl location booted start --speed=22 48.1374,11.5755 48.1600,11.6000 48.2000,11.6500
 ```
 
+## Navigation
+
+The arrow button in the dashboard's header opens a search for a place. Pick one, and the next turn shows under the header, above the gauges: a turn arrow, the distance to the turn, Apple's instruction ("Turn left onto Frankenstraße"), the arrival time and the distance left. It's a black plate like the Speed and Record tile, in the dashboard's look: the arrow sits on a cream enamel tile in the British look and glows in the dials' green in the German one. The plate keeps its height whatever it shows, so the gauges don't jump as instructions come and go. On its side, the dashboard shows it under the header in the right-hand column. It isn't one of the elements you arrange: like the Connect button, it's there only while there's a route, and it steps aside while arranging. Tapping it opens the navigation sheet again, with *End route*. Set the destination before you drive.
+
+iOS doesn't let one app read another app's navigation, so TuneDash can't show what Google Maps or the Apple Maps app is doing. It asks MapKit for its own route instead, which comes from Apple Maps, and follows it with the same GPS fixes as the speed readout (`TuneDash/Navigation`; the route logic is `RouteTracker` and `RoadDistance` in `TuneKit/Sources/TuneDashCore`, with tests):
+
+- `RouteTracker` matches each fix to the route line, looking 150 m back and 2 km ahead of the last position, and works out the step and the distance to its end. A MapKit step's instruction is the maneuver at the *end* of that step.
+- MapKit gives no maneuver type, only text, so the arrow comes from the road geometry: the angle between the 30 m before and after the maneuver. Roundabouts are recognized by the word in the instruction (English, German, French, Italian, Spanish, Dutch and a few more) and use the direction 150 m past the entry, which is past the circle.
+- Three fixes in a row more than about 40 m from the line ask for a new route, at most every 10 seconds, to stay clear of MapKit's throttling. Within 30 m of the route's end it says you've arrived, or within 50 m of the destination when the car left the route in its last 250 m.
+- Opening the search asks for location access the first time, as the speed readout and Record do. Like the speed readout, the guidance pauses while another app is on screen, unless a drive is recording. The screen stays on while a route is active.
+
+There are no spoken directions, lanes or live traffic. For spoken directions, the navigation sheet can hand the destination to Apple Maps or Google Maps: start it there, then switch back to TuneDash. Both keep talking in the background. Their route can differ from TuneDash's. Instructions come in the iPhone's language; the rest of the app is in English.
+
+To try it in the iOS Simulator, set a location (`xcrun simctl location booted set 48.8346,9.1520`), pick a destination, then move the location along the route with more `set` calls.
+
 ## Debug and Release builds
 
 The TCP link to `tune-sim` is for development only. It's compiled only when the `TCP_LINK` Swift flag is set, and the project sets that flag for the Debug configuration only. Release builds (Archive, TestFlight, App Store) contain no TCP code, don't link `Network.framework` and don't ask for local network access; they connect over Bluetooth only.
@@ -170,6 +185,7 @@ The log records:
 - **Bluetooth**: state and permission, the devices seen while scanning (RSSI, services, manufacturer data, and the name only for devices that look like a 123\TUNE+), the Bluetooth module named in the manufacturer data, connect attempts, the services and characteristics the unit offers, which serial port it uses, the data-mode write, the notification subscription, and every disconnect with its error code. If a device has neither serial port service (BRSP or Nordic UART), the app lists every service's characteristics, descriptions and Device Information strings once per app session before it gives up. It only reads; serial number and system ID are left out.
 - **Data stream**: requests sent, the first 200 received packets of each connection in hex and ASCII, the first frame on each channel, the version report, and then a summary every 10 seconds. Turn on **Log every packet** to log the whole stream.
 - **App**: launch, foreground and background changes, retries.
+- **Navigation**: route requests with the number of steps, length and duration, leaving the route and new routes, arrival, and failed requests. No places, searches or coordinates.
 - **Motion**: while recording or showing the G-force gauge, whether the motion sensors are there, how far learning which way is forward has got (fixes learned from, how well they agree, and the angle of forward from straight out of the iPhone's back), when the iPhone was moved in the car, and every 30 seconds the strongest g-forces in each direction.
 
 Each session and the exported file start with the app version, the iOS version, the iPhone model and the UTC offset. Other people's device names stay out of the log, since they often contain the owner's name. Still, read the log before you attach it to a public issue.
@@ -194,7 +210,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Privacy
 
-TuneDash collects no data. In Release builds its only network use is Apple Maps: the map tiles in the recording viewer, and the town at the start of each recorded drive for the recordings list. Apart from those starting points, location and recordings stay on the device unless you share a recording yourself. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
+TuneDash collects no data. In Release builds its only network use is Apple Maps: the map tiles in the recording viewer, the town at the start of each recorded drive for the recordings list, and, if you use navigation, place search and driving routes, which send the search, the location and the destination. Apart from those, location and recordings stay on the device unless you share a recording yourself. See [PRIVACY.md](PRIVACY.md); `TuneDash/PrivacyInfo.xcprivacy` is the matching privacy manifest.
 
 ## Credits
 

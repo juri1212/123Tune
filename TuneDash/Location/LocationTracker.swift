@@ -2,12 +2,12 @@ import CoreLocation
 import Foundation
 import Observation
 
-/// GPS fixes for the speed readout and drive recordings.
+/// GPS fixes for the speed readout, drive recordings and navigation.
 ///
 /// It never asks for permission by itself: the prompt appears only when the
-/// user taps the speed readout or Record. Once allowed, it runs while the app
-/// is in the foreground. iOS pauses it in the background, except while a
-/// drive is recording (`keepsRunningInBackground`).
+/// user taps the speed readout or Record, or opens navigation. Once allowed,
+/// it runs while the app is in the foreground. iOS pauses it in the
+/// background, except while a drive is recording (`keepsRunningInBackground`).
 ///
 /// Coordinates stay out of the debug log.
 @Observable
@@ -27,6 +27,8 @@ final class LocationTracker: NSObject {
 
     /// Called for every fix, on the main thread.
     @ObservationIgnored var onLocation: ((CLLocation) -> Void)?
+    /// Called when `access` changes, on the main thread.
+    @ObservationIgnored var onAccessChange: ((Access) -> Void)?
     @ObservationIgnored private var manager: CLLocationManager?
     @ObservationIgnored private var isUpdating = false
     @ObservationIgnored private var loggedFirstFix = false
@@ -104,7 +106,8 @@ final class LocationTracker: NSObject {
             manager.accuracyAuthorization == .fullAccuracy ? .allowed : .approximate
         default: .denied
         }
-        if access != self.access {
+        let accessChanged = access != self.access
+        if accessChanged {
             DebugLog.log(.gps, "Location access: \(access)")
             self.access = access
         }
@@ -120,6 +123,7 @@ final class LocationTracker: NSObject {
             current = nil
             DebugLog.log(.gps, "Location updates stopped")
         }
+        if accessChanged { onAccessChange?(access) }
     }
 }
 

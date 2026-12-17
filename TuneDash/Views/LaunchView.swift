@@ -246,6 +246,12 @@ struct LaunchView: View {
                     IconTile(symbol: "point.topleft.down.to.point.bottomright.curvepath")
                 }
                 GuideRow(
+                    title: "Next turn",
+                    text: "Pick a destination before you set off, and the next turn of an Apple Maps route shows at the top of the dashboard."
+                ) {
+                    IconTile(symbol: "arrow.triangle.turn.up.right.diamond.fill")
+                }
+                GuideRow(
                     title: "Only reads",
                     text: "TuneDash never changes your ignition's curves or settings."
                 ) {
