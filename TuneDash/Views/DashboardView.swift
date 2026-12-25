@@ -168,7 +168,30 @@ struct DashboardView: View {
         } message: {
             Text("To show your speed and record drives, TuneDash needs your precise location. Turn on Location and Precise Location in Settings.")
         }
+        #if DEBUG
+        .onAppear { showDebugScreen() }
+        .fullScreenCover(item: $debugReplay) { recording in
+            NavigationStack { DriveViewer(recording: recording) }
+        }
+        #endif
     }
+
+    #if DEBUG
+    @State private var debugReplay: Recording?
+
+    /// Opens the screen asked for with a launch argument.
+    private func showDebugScreen() {
+        switch DebugStart.screen {
+        case .arrange: startArranging()
+        case .connection: showingConnection = true
+        case .settings: showingSettings = true
+        case .navigation: showingNavigation = true
+        case .recordings: showingRecordings = DebugStart.recording(in: model.recorder) != nil
+        case .replay: debugReplay = DebugStart.recording(in: model.recorder)
+        case .dashboard, nil: break
+        }
+    }
+    #endif
 
     // MARK: - Elements
 
