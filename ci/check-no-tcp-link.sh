@@ -1,7 +1,8 @@
 #!/bin/bash
 # Fails if a built TuneDash.app contains the development-only TCP link to
 # tune-sim. Release builds compile it out (the TCP_LINK Swift flag is set for
-# Debug only), so this guards against the flag leaking into what ships.
+# Debug only), so this guards against the flag leaking into what ships. The same
+# goes for the launch arguments in DebugStart.
 #
 # Usage: ci/check-no-tcp-link.sh path/to/TuneDash.app
 set -euo pipefail
@@ -30,9 +31,9 @@ while IFS= read -r -d '' file; do
   if otool -L "$file" | grep -q '/Network.framework/'; then
     fail "$name links Network.framework"
   fi
-  matches=$(strings -a "$file" | grep -E 'TCPLink|tune-sim' | sort -u || true)
+  matches=$(strings -a "$file" | grep -E 'TCPLink|tune-sim|DebugStart' | sort -u || true)
   if [[ -n "$matches" ]]; then
-    fail "$name contains TCP link code:"$'\n'"$matches"
+    fail "$name contains debug-only code:"$'\n'"$matches"
   fi
 done < <(find "$app" -type f -print0)
 
@@ -43,4 +44,4 @@ fi
 if ((failed)); then
   exit 1
 fi
-echo "OK: no TCP link in $(basename "$app") ($checked binaries checked)"
+echo "OK: no TCP link or debug launch arguments in $(basename "$app") ($checked binaries checked)"

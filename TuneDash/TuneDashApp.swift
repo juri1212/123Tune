@@ -11,6 +11,9 @@ struct TuneDashApp: App {
         // "Connecting to …" rather than on "No unit chosen".
         let model = DashboardModel()
         model.start()
+        #if DEBUG
+        if DebugStart.demo { model.startDemo() }
+        #endif
         _model = State(initialValue: model)
     }
 
@@ -34,7 +37,11 @@ struct TuneDashApp: App {
 /// dashboard. Connecting has already started behind the launch screen.
 struct RootView: View {
     @Environment(DashboardModel.self) private var model
+    #if DEBUG
+    @State private var showingLaunch = !DebugStart.skipsLaunchScreen
+    #else
     @State private var showingLaunch = true
+    #endif
 
     var body: some View {
         ZStack {
@@ -54,5 +61,8 @@ struct RootView: View {
             // Keep the screen on while it works as a dash display or records a drive.
             UIApplication.shared.isIdleTimerDisabled = model.keepsScreenOn
         }
+        #if DEBUG
+        .onAppear { DebugStart.rotate() }
+        #endif
     }
 }

@@ -13,6 +13,7 @@ An iOS rev counter for the **123\TUNE+** Bluetooth ignition, plus a Mac simulato
 │   ├── Sources/TuneSim        `tune-sim`, the macOS simulator
 │   └── Tests/                 protocol tests against frames captured from a real unit, GPX and engine tests
 ├── ci/                        TestFlight export options, release-build check
+├── tools/run-sim.sh           builds, launches and screenshots the app in a simulator
 ├── tools/make-demo-drive.py   makes the demo's sample drive (TuneDash/Demo/DemoDrive.gpx)
 ├── docs/gpx.md                the recordings' GPX format
 ├── docs/testflight.md         texts for external TestFlight testing
@@ -46,19 +47,7 @@ While it runs, type `drive`, `sweep`, `idle`, an rpm such as `3000`, `engine off
 
 `engine off` keeps the ignition on with the engine stopped. With the ignition off, `tune-sim` behaves like a unit without power: it drops connected clients, refuses new TCP connections and stops advertising over Bluetooth, while the engine cools down. Switching it on again starts the engine from a standstill, so you can test how the app loses the car and finds it again. Scripts and test agents can switch it with signals: `pkill -USR1 -x tune-sim` turns it off, `pkill -USR2 -x tune-sim` on. macOS can't drop a Bluetooth central from the Mac's side, so an iPhone connected over Bluetooth may stay linked for a while; the service goes away and the data stops.
 
-Instead of running the scheme in Xcode, you can build the current checkout and launch it in a simulator from the command line (set `SIM` to any device from `xcrun simctl list devices available`):
-
-```sh
-SIM="iPhone 17"
-xcodebuild -project TuneDash.xcodeproj -scheme TuneDash -configuration Debug \
-  -destination "platform=iOS Simulator,name=$SIM" -derivedDataPath build -quiet build &&
-xcrun simctl bootstatus "$SIM" -b >/dev/null &&
-xcrun simctl install "$SIM" build/Build/Products/Debug-iphonesimulator/TuneDash.app &&
-xcrun simctl launch "$SIM" com.be4th.TuneDash
-open -a Simulator             # show the simulator window
-```
-
-Run it from the repository root. The build goes to `build/`, which git ignores.
+Instead of running the scheme in Xcode, `tools/run-sim.sh` builds the checkout, launches it in a simulator of its own and takes a screenshot. It can open a screen directly, such as `tools/run-sim.sh --demo` or `tools/run-sim.sh --show replay`; `--help` lists the options. The build goes to `build/`, which git ignores.
 
 ## On a real iPhone
 
@@ -135,9 +124,9 @@ To try it in the iOS Simulator, set a location (`xcrun simctl location booted se
 
 ## Debug and Release builds
 
-The TCP link to `tune-sim` is for development only. It's compiled only when the `TCP_LINK` Swift flag is set, and the project sets that flag for the Debug configuration only. Release builds (Archive, TestFlight, App Store) contain no TCP code, don't link `Network.framework` and don't ask for local network access; they connect over Bluetooth only.
+The TCP link to `tune-sim` is for development only. It's compiled only when the `TCP_LINK` Swift flag is set, and the project sets that flag for the Debug configuration only. Release builds (Archive, TestFlight, App Store) contain no TCP code, don't link `Network.framework` and don't ask for local network access; they connect over Bluetooth only. The launch arguments that open a screen directly (`TuneDash/Diagnostics/DebugStart.swift`) are for Debug builds only as well.
 
-`ci/check-no-tcp-link.sh path/to/TuneDash.app` checks a built app for any trace of the TCP link. CI runs it before every upload.
+`ci/check-no-tcp-link.sh path/to/TuneDash.app` checks a built app for any trace of either. CI runs it before every upload.
 
 ## TestFlight
 
